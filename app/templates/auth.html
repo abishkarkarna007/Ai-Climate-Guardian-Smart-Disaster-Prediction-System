@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block title %}{{ 'Sign in' if mode == 'login' else 'Create account' }} · AI Climate Guardian{% endblock %}
+{% block body %}
+<main class="auth-wrap">
+  <div class="card auth-card fade-in">
+    <div class="brand mb-3"><i class="bi bi-globe-asia-australia"></i><span>AI Climate Guardian</span></div>
+    <p class="muted mb-4">Smart disaster prediction and early warning</p>
+    <h1 class="h4 mb-3">{{ 'Sign in' if mode == 'login' else 'Create your account' }}</h1>
+    <div id="auth-error" class="alert alert-danger d-none" role="alert"></div>
+    <form id="auth-form" data-mode="{{ mode }}" novalidate>
+      {% if mode == 'register' %}
+      <label class="form-label" for="name">Name</label>
+      <input class="form-control mb-3" id="name" name="name" autocomplete="name" required maxlength="80">
+      {% endif %}
+      <label class="form-label" for="email">Email</label>
+      <input class="form-control mb-3" id="email" name="email" type="email" autocomplete="email" required>
+      <label class="form-label" for="password">Password</label>
+      <input class="form-control mb-2" id="password" name="password" type="password" required
+             autocomplete="{{ 'current-password' if mode == 'login' else 'new-password' }}">
+      {% if mode == 'register' %}<div class="form-text mb-2">At least 10 characters, with letters and numbers.</div>{% endif %}
+      <button class="btn btn-teal w-100 mt-2" type="submit">{{ 'Sign in' if mode == 'login' else 'Create account' }}</button>
+    </form>
+    <p class="muted mt-3 mb-0">
+      {% if mode == 'login' %}New here? <a href="{{ url_for('pages.register') }}">Create an account</a>
+      {% else %}Already registered? <a href="{{ url_for('pages.login') }}">Sign in</a>{% endif %}
+    </p>
+  </div>
+</main>
+{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='js/auth.js') }}"></script>{% endblock %}
