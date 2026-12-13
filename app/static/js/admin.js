@@ -6,7 +6,7 @@ window.loadAdmin = async function loadAdmin() {
     const [stats, users, models, datasets] = await Promise.all(
       ["stats", "users", "models", "datasets"].map((name) => api(`/api/admin/${name}`)));
 
-    $("admin-stats").innerHTML = Object.entries(stats).map(([key, value]) => `<div class="col-6 col-md-3"><div class="card stat">
+    $("admin-stats").innerHTML = Object.entries(stats).map(([key, value]) => `<div class="col-6 col-md-3"><div class="glass stat">
       <div class="label text-capitalize">${esc(key.replaceAll("_", " "))}</div><div class="value">${esc(value)}</div></div></div>`).join("");
 
     $("admin-users").innerHTML = `<table class="table table-sm align-middle"><thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Status</th><th></th></tr></thead>

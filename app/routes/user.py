@@ -37,7 +37,7 @@ def update_profile():
     if "phone" in data:
         phone = clean_text(data["phone"], "Phone", 20, required=False).replace(" ", "")
         if phone and not PHONE_RE.match(phone):
-            raise ValidationError("Phone must be in international format, e.g. +919876543210.")
+            raise ValidationError("Phone must be in international format, e.g. +9779812345678.")
         current_user.phone = phone or None
     for flag in ("email_alerts", "sms_alerts"):
         if flag in data:
@@ -61,7 +61,8 @@ def change_password():
 @bp.get("/subscriptions")
 @login_required
 def subscriptions():
-    return ok([dict(s.location.to_dict(), subscription_id=s.id) for s in current_user.subscriptions])
+    return ok([dict(s.location.to_dict(), subscription_id=s.id) for s in current_user.subscriptions
+               if locations.is_supported(s.location)])
 
 
 @bp.post("/subscriptions")
@@ -71,10 +72,9 @@ def subscribe():
     data = json_body()
     lat, lon = coordinates(data)
     name = clean_text(data.get("name"), "name", 120)
-    country = clean_text(data.get("country"), "country", 80, required=False)
     if len(current_user.subscriptions) >= MAX_SUBSCRIPTIONS:
         return error(f"You can follow at most {MAX_SUBSCRIPTIONS} locations.", 409)
-    location = locations.get_or_create(lat, lon, name, country)
+    location = locations.get_or_create(lat, lon, name)
     if Subscription.query.filter_by(user_id=current_user.id, location_id=location.id).first():
         return error("You already follow this location.", 409)
     db.session.add(Subscription(user_id=current_user.id, location_id=location.id))

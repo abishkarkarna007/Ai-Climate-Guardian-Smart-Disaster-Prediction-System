@@ -9,7 +9,8 @@ from flask import Blueprint, current_app
 from flask_login import current_user
 
 from app.extensions import db, limiter
-from app.models import ROLE_ADMIN, ROLE_USER, Alert, Location, Notification, Prediction, Subscription, User
+from app.models import ROLE_ADMIN, ROLE_USER, Alert, Notification, Prediction, Subscription, User
+from app.services import locations
 from app.utils.responses import error, ok
 from app.utils.security import admin_required
 from app.utils.validation import ValidationError, json_body
@@ -23,7 +24,7 @@ _training = {"running": False, "last_result": None}
 @bp.get("/stats")
 @admin_required
 def stats():
-    return ok({"users": User.query.count(), "monitored_locations": Location.query.filter_by(monitored=True).count(),
+    return ok({"users": User.query.count(), "monitored_locations": len(locations.monitored()),
                "subscriptions": Subscription.query.count(), "predictions_stored": Prediction.query.count(),
                "active_alerts": Alert.query.filter_by(active=True).count(),
                "alerts_total": Alert.query.count(), "notifications_sent": Notification.query.count()})

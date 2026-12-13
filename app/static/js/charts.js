@@ -2,13 +2,14 @@
 
 /* Chart.js helpers. One y-axis per chart; series colours are fixed. */
 const Charts = (() => {
-  const BLUE = "#3987e5";
-  const ORANGE = "#d95926";
-  const LEVEL = { Low: "#2eb872", Moderate: "#f2c230", High: "#f5802a", Critical: "#ef4444", Unknown: "#6b7a99" };
+  const BLUE = "#d4af37";
+  const ORANGE = "#f7f5ef";
+  const LEVEL = { Low: "#2eb872", Moderate: "#f2c230", High: "#f5802a", Critical: "#ef4444", Unknown: "#6b6b6b" };
   const registry = {};
 
-  Chart.defaults.color = "#9fb0d0";
-  Chart.defaults.borderColor = "rgba(159,176,208,.12)";
+  Chart.defaults.color = "#a8a49a";
+  Chart.defaults.animation.duration = 250;
+  Chart.defaults.borderColor = "rgba(212,175,55,.12)";
   Chart.defaults.maintainAspectRatio = false;
 
   function draw(id, type, labels, datasets, extra = {}) {

@@ -4,8 +4,8 @@ from datetime import date
 
 import pandas as pd
 
-from app.models import Alert, Location
-from app.services import hazards, weather
+from app.models import Alert
+from app.services import hazards, locations, weather
 from app.services.prediction import latest
 
 HEAVY_RAIN_MM = 64.5
@@ -45,10 +45,10 @@ def _records(frame: pd.DataFrame) -> list[dict]:
 def overview() -> dict:
     """Current spread of risk levels over monitored locations, and alert counts."""
     distribution: dict[str, Counter] = {}
-    for location in Location.query.filter_by(monitored=True):
+    for location in locations.monitored():
         for prediction in latest(location.id):
             distribution.setdefault(prediction.hazard, Counter())[prediction.level] += 1
-    alerts = Alert.query.all()
+    alerts = [a for a in Alert.query.all() if a.location and locations.is_supported(a.location)]
     return {
         "risk_distribution": {hazard: dict(counts) for hazard, counts in distribution.items()},
         "alerts_by_type": dict(Counter(a.hazard for a in alerts)),

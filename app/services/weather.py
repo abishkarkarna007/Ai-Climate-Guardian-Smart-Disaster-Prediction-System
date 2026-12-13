@@ -63,6 +63,7 @@ def _openweather_current(lat: float, lon: float, key: str) -> dict:
         "humidity": data["main"]["humidity"], "rainfall": data.get("rain", {}).get("1h", 0.0),
         "wind_speed": round(data["wind"]["speed"] * 3.6, 1), "pressure": data["main"]["pressure"],
         "conditions": data["weather"][0]["description"].capitalize(), "observed_at": observed,
+        "weather_code": None, "wind_gusts": None,
         "source": "OpenWeatherMap", "data_kind": "observed", "fallback": False, **meta,
     }
 
@@ -71,7 +72,7 @@ def _openmeteo_current(lat: float, lon: float) -> dict:
     data, meta = fetch_json(FORECAST_URL, {
         "latitude": lat, "longitude": lon, "timezone": "auto",
         "current": "temperature_2m,apparent_temperature,relative_humidity_2m,precipitation,"
-                   "wind_speed_10m,pressure_msl,weather_code",
+                   "wind_speed_10m,wind_gusts_10m,pressure_msl,weather_code",
     }, ttl=600)
     now = data["current"]
     return {
@@ -79,6 +80,7 @@ def _openmeteo_current(lat: float, lon: float) -> dict:
         "humidity": now["relative_humidity_2m"], "rainfall": now["precipitation"],
         "wind_speed": now["wind_speed_10m"], "pressure": now["pressure_msl"],
         "conditions": WMO_CODES.get(now["weather_code"], "Unknown"),
+        "weather_code": now["weather_code"], "wind_gusts": now.get("wind_gusts_10m"),
         "observed_at": now["time"], "timezone": data.get("timezone"),
         "source": "Open-Meteo", "data_kind": "current conditions (model analysis)", **meta,
     }
@@ -116,9 +118,14 @@ def daily_series(lat: float, lon: float) -> tuple[pd.DataFrame, int, dict]:
     """Past ~3 months plus 7-day forecast; returns (frame, index of today, meta)."""
     data, meta = fetch_json(FORECAST_URL, {
         "latitude": lat, "longitude": lon, "timezone": "auto", "past_days": HISTORY_DAYS,
-        "forecast_days": FORECAST_DAYS, "daily": ",".join(DAILY_VARIABLES),
+        "forecast_days": FORECAST_DAYS,
+        "daily": ",".join([*DAILY_VARIABLES, "weather_code", "wind_gusts_10m_max"]),
     }, ttl=1800)
     frame = daily_frame(data["daily"])
+    # Used by the severe-weather rule only; not model features.
+    for source, column in (("weather_code", "wcode"), ("wind_gusts_10m_max", "gust")):
+        frame[column] = pd.to_numeric(pd.Series(data["daily"].get(source) or [None] * len(frame)),
+                                      errors="coerce")
     meta["elevation"] = data.get("elevation")
     return frame, min(HISTORY_DAYS, len(frame) - 1), meta
 

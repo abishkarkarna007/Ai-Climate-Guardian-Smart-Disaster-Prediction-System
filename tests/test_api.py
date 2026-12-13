@@ -3,11 +3,11 @@ from app.services import alerts
 
 
 def test_predict_returns_structured_estimates(user_client):
-    response = user_client.post("/api/disasters/predict", json={"lat": 13.08, "lon": 80.27, "name": "Chennai"})
+    response = user_client.post("/api/disasters/predict", json={"lat": 27.7017, "lon": 85.3206, "name": "Kathmandu"})
     assert response.status_code == 200
     data = response.json["data"]
-    assert data["generated_at"] and data["location"]["name"] == "Chennai"
-    assert len(data["predictions"]) == 6
+    assert data["generated_at"] and data["location"]["name"] == "Kathmandu"
+    assert len(data["predictions"]) == 7
     for item in data["predictions"]:
         assert item["level"] in ("Low", "Moderate", "High", "Critical", "Unknown")
         assert item["measures"] and "missing_inputs" in item
@@ -19,7 +19,7 @@ def test_predict_validates_coordinates(user_client):
 
 
 def test_upstream_failure_is_a_clear_503(user_client):
-    response = user_client.get("/api/weather/current?lat=10&lon=10")
+    response = user_client.get("/api/weather/current?lat=28.2&lon=84.0")
     assert response.status_code == 503 and "unavailable" in response.json["error"]
 
 
@@ -36,7 +36,7 @@ def test_subscribe_alert_notify_and_resolve(app, user_client, monkeypatch):
                                  "score": None, "factors": [], "notes": [], "target_date": "2000-09-02"}]}
 
     monkeypatch.setattr(alerts, "predict", fake_predict)
-    body = {"lat": 11.0, "lon": 77.0, "name": "Testville"}
+    body = {"lat": 28.0, "lon": 84.5, "name": "Testville"}
     assert user_client.post("/api/user/subscriptions", json=body).status_code == 201
     assert user_client.post("/api/user/subscriptions", json=body).status_code == 409
 
@@ -55,11 +55,11 @@ def test_subscribe_alert_notify_and_resolve(app, user_client, monkeypatch):
 
 
 def test_pdf_report(user_client):
-    response = user_client.get("/api/disasters/report?lat=13.08&lon=80.27&name=%3Cscript%3E")
+    response = user_client.get("/api/disasters/report?lat=27.7017&lon=85.3206&name=%3Cscript%3E")
     assert response.status_code == 200 and response.data.startswith(b"%PDF")
 
 
 def test_dashboard_renders(user_client, admin_client):
     page = user_client.get("/").get_data(as_text=True)
-    assert "Disaster risk map" in page and "Administration" not in page
+    assert "Nepal risk map" in page and "Administration" not in page
     assert "Administration" in admin_client.get("/").get_data(as_text=True)

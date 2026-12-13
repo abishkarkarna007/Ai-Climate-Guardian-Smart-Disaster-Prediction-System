@@ -1,157 +1,211 @@
 {% extends "base.html" %}
 {% block styles %}
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/cesium@1.135.0/Build/Cesium/Widgets/CesiumWidget/CesiumWidget.css">
 {% endblock %}
 {% block body %}
-<div class="app" data-admin="{{ '1' if current_user.is_admin else '0' }}">
+<div class="app" data-admin="{{ '1' if current_user.is_admin else '0' }}" id="app"
+     data-default-location="{{ default_location | tojson | forceescape }}">
   <nav class="sidebar" id="sidebar" aria-label="Main">
-    <div class="brand"><i class="bi bi-globe-asia-australia"></i><span>Climate Guardian</span></div>
-    <a href="#overview" data-view="overview"><i class="bi bi-speedometer2"></i>Overview</a>
+    <div class="brand">
+      <span class="logo"><i class="bi bi-globe-asia-australia"></i></span>
+      <span>Climate Guardian<small>Nepal disaster intelligence</small></span>
+    </div>
+    <a href="#overview" data-view="overview"><i class="bi bi-grid-1x2"></i>Overview</a>
     <a href="#weather" data-view="weather"><i class="bi bi-cloud-sun"></i>Live Weather</a>
     <a href="#predictions" data-view="predictions"><i class="bi bi-cpu"></i>Disaster Predictions</a>
-    <a href="#map" data-view="map"><i class="bi bi-map"></i>Risk Map</a>
-    <a href="#analytics" data-view="analytics"><i class="bi bi-graph-up"></i>Historical Analytics</a>
+    <a href="#map" data-view="map"><i class="bi bi-globe2"></i>Risk Map</a>
+    <a href="#analytics" data-view="analytics"><i class="bi bi-bar-chart-line"></i>Historical Analytics</a>
     <a href="#alerts" data-view="alerts"><i class="bi bi-bell"></i>Alerts &amp; Notifications</a>
-    <a href="#settings" data-view="settings"><i class="bi bi-gear"></i>Settings</a>
+    <a href="#settings" data-view="settings"><i class="bi bi-sliders"></i>Settings</a>
     {% if current_user.is_admin %}<a href="#admin" data-view="admin"><i class="bi bi-shield-lock"></i>Administration</a>{% endif %}
-    <button type="button" id="logout" class="nav-button"><i class="bi bi-box-arrow-left"></i>Logout</button>
+    <div class="sidebar-foot">ML estimates are not official warnings. In an emergency follow Nepal's authorities.</div>
   </nav>
 
   <div class="content">
     <header class="topbar">
-      <button type="button" class="btn btn-sm btn-outline-light d-lg-none" id="menu-toggle" aria-label="Menu"><i class="bi bi-list"></i></button>
-      <div class="me-auto">
-        <div class="h5 mb-0">Welcome, {{ current_user.name }}</div>
-        <div class="muted small" id="clock"></div>
-      </div>
-      <div class="location-picker">
-        <div class="input-group input-group-sm">
-          <span class="input-group-text"><i class="bi bi-geo-alt"></i></span>
-          <input id="location-search" class="form-control" placeholder="Search city or district" autocomplete="off" aria-label="Search location">
-          <button class="btn btn-outline-light" type="button" id="use-gps" title="Use my location"><i class="bi bi-crosshair"></i></button>
+      <button type="button" class="icon-button d-lg-none" id="menu-toggle" aria-label="Menu"><i class="bi bi-list"></i></button>
+
+      <div class="selected-location">
+        <span class="pulse-dot"></span>
+        <div>
+          <div class="name" id="location-name">…</div>
+          <div class="muted small" id="location-coords"></div>
         </div>
-        <div id="search-results" class="list-group search-results"></div>
       </div>
-      <a href="#alerts" class="btn btn-sm btn-outline-light position-relative" aria-label="Notifications">
-        <i class="bi bi-bell"></i><span id="unread" class="badge rounded-pill bg-danger position-absolute top-0 start-100 translate-middle d-none"></span>
-      </a>
+
+      <div class="location-picker">
+        <div class="search-box">
+          <i class="bi bi-search"></i>
+          <input id="location-search" placeholder="Search Nepal: city, district, municipality…" autocomplete="off"
+                 role="combobox" aria-expanded="false" aria-controls="search-results" aria-label="Search locations in Nepal">
+          <button type="button" id="use-gps" title="Use my location" aria-label="Use my location"><i class="bi bi-crosshair"></i></button>
+        </div>
+        <div id="search-results" class="dropdown-panel search-results" role="listbox" hidden></div>
+      </div>
+
+      <div class="menu">
+        <button type="button" class="icon-button" data-menu="notify-panel" aria-label="Notification center">
+          <i class="bi bi-bell"></i><span id="unread" class="counter d-none"></span>
+        </button>
+        <div class="dropdown-panel wide" id="notify-panel" hidden>
+          <div class="panel-title">Notification center</div>
+          <div id="notify-list" class="panel-scroll">Loading…</div>
+          <a class="panel-link" href="#alerts">Open alerts &amp; notifications</a>
+        </div>
+      </div>
+
+      <div class="menu">
+        <button type="button" class="user-button" data-menu="user-panel" aria-label="Account">
+          <span class="avatar">{{ current_user.name[:1] | upper }}</span>
+          <span class="d-none d-md-inline">{{ current_user.name }}</span><i class="bi bi-chevron-down small"></i>
+        </button>
+        <div class="dropdown-panel" id="user-panel" hidden>
+          <div class="panel-title">{{ current_user.name }}<div class="muted small">{{ current_user.email }}</div></div>
+          <a class="panel-item" href="#settings"><i class="bi bi-person-gear"></i>Profile and settings</a>
+          <button type="button" class="panel-item" id="logout"><i class="bi bi-box-arrow-right"></i>Logout</button>
+        </div>
+      </div>
     </header>
 
-    <div class="location-line">
-      <span><i class="bi bi-pin-map"></i> <strong id="location-name">…</strong> <span class="muted" id="location-coords"></span></span>
-      <button type="button" class="btn btn-sm btn-outline-info" id="subscribe"><i class="bi bi-bell-fill"></i> Follow for alerts</button>
-    </div>
     <div id="toast-area" aria-live="polite"></div>
 
-    <main class="p-3">
+    <main>
+      <div class="page-head">
+        <div>
+          <h1 id="page-title">Overview</h1>
+          <div class="muted small" id="clock"></div>
+        </div>
+        <button type="button" class="btn btn-ghost" id="subscribe"><i class="bi bi-bell-fill"></i> Follow for alerts</button>
+      </div>
+
       <!-- Overview -->
       <section data-section="overview">
-        <div class="row g-3 mb-3">
-          <div class="col-6 col-xl-3"><div class="card stat"><div class="label">Current temperature</div><div class="value" id="stat-temp">–</div><div class="muted small" id="stat-temp-note"></div></div></div>
-          <div class="col-6 col-xl-3"><div class="card stat"><div class="label">Active disaster alerts</div><div class="value" id="stat-alerts">–</div><div class="muted small">Across tracked locations</div></div></div>
-          <div class="col-6 col-xl-3"><div class="card stat"><div class="label">High-risk regions</div><div class="value" id="stat-regions">–</div><div class="muted small" id="stat-regions-note">High or Critical on any hazard</div></div></div>
-          <div class="col-6 col-xl-3"><div class="card stat"><div class="label">Climate risk index</div><div class="value" id="stat-index">–</div><div class="muted small">0–100, selected location</div></div></div>
+        <div class="stat-grid">
+          <div class="glass stat accent-cyan"><i class="bi bi-thermometer-half"></i><div class="label">Current temperature</div><div class="value" id="stat-temp">–</div><div class="note" id="stat-temp-note"></div></div>
+          <div class="glass stat accent-rose"><i class="bi bi-broadcast-pin"></i><div class="label">Active disaster alerts</div><div class="value" id="stat-alerts">–</div><div class="note">Across Nepal's tracked locations</div></div>
+          <div class="glass stat accent-orange"><i class="bi bi-exclamation-triangle"></i><div class="label">High-risk locations</div><div class="value" id="stat-regions">–</div><div class="note" id="stat-regions-note">High or Critical on a weather hazard</div></div>
+          <div class="glass stat accent-purple"><i class="bi bi-activity"></i><div class="label">Climate risk index</div><div class="value" id="stat-index">–</div><div class="meter thin"><span id="stat-index-bar"></span></div><div class="note">0–100, selected location</div></div>
+          <div class="glass stat accent-teal"><i class="bi bi-geo-alt"></i><div class="label">Monitored locations</div><div class="value" id="stat-monitored">–</div><div class="note" id="stat-monitored-note">Scanned automatically</div></div>
         </div>
-        <div class="card mb-3">
-          <div class="card-head"><h2>Disaster risk map</h2><a href="#map" class="small">Open full map</a></div>
-          <div id="overview-map" class="map map-small"></div>
+
+        <div class="overview-main">
+          <div class="glass globe-card" id="globe-slot-overview">
+            <div id="globe-shell" class="globe-shell">
+              <div id="globe"></div>
+              <div id="weather-effect" class="weather-effect" aria-hidden="true"></div>
+              <div class="globe-toolbar">
+                <select id="map-hazard" aria-label="Disaster type">
+                  <option value="all">Highest weather risk</option><option value="flood">Flood</option>
+                  <option value="landslide">Landslide</option><option value="earthquake">Earthquake history</option>
+                  <option value="drought">Drought</option><option value="cyclone">Severe weather / storm</option>
+                  <option value="heatwave">Extreme heatwave</option><option value="wildfire">Forest fire</option>
+                </select>
+                <div class="level-filter" role="group" aria-label="Risk level">
+                  {% for level in ['Low', 'Moderate', 'High', 'Critical', 'Unknown'] %}
+                  <label class="chip"><input type="checkbox" class="level-box" value="{{ level }}" checked><i class="dot lv-{{ level }}"></i>{{ 'No data' if level == 'Unknown' else level }}</label>
+                  {% endfor %}
+                </div>
+              </div>
+              <div class="globe-controls">
+                <button type="button" data-globe="world" title="View the whole Earth" aria-label="View the whole Earth"><i class="bi bi-globe-americas"></i></button>
+                <button type="button" data-globe="nepal" title="View Nepal" aria-label="View Nepal"><i class="bi bi-map"></i></button>
+                <button type="button" data-globe="selected" title="Zoom to the selected location" aria-label="Zoom to the selected location"><i class="bi bi-pin-map"></i></button>
+                <button type="button" data-globe="in" title="Zoom in" aria-label="Zoom in"><i class="bi bi-plus-lg"></i></button>
+                <button type="button" data-globe="out" title="Zoom out" aria-label="Zoom out"><i class="bi bi-dash-lg"></i></button>
+                <button type="button" data-globe="full" title="Full screen" aria-label="Full screen"><i class="bi bi-arrows-fullscreen"></i></button>
+              </div>
+              <aside id="globe-detail" class="globe-detail" hidden></aside>
+              <div class="quick-locations" id="quick-locations" aria-label="Quick location selection"></div>
+              <div id="globe-message" class="globe-message">Loading 3D Earth…</div>
+            </div>
+          </div>
+
+          <div class="overview-side">
+            <div class="glass"><div class="card-head"><h2><i class="bi bi-cloud-sun"></i> Weather overview</h2><span class="tag tag-observed" id="overview-weather-source"></span></div><div id="overview-weather" class="card-body">Loading…</div></div>
+            <div class="glass"><div class="card-head"><h2><i class="bi bi-shield-exclamation"></i> Disaster risk analysis</h2></div><div class="card-body"><div id="overview-risks">Loading…</div></div></div>
+          </div>
         </div>
-        <div class="row g-3">
-          <div class="col-xl-4"><div class="card h-100"><div class="card-head"><h2>Current conditions</h2><span class="tag" id="overview-weather-source"></span></div><div id="overview-weather" class="card-body">Loading…</div></div></div>
-          <div class="col-xl-8"><div class="card h-100"><div class="card-head"><h2>Disaster risk by hazard</h2><span class="tag tag-ml">ML estimate</span></div><div class="card-body"><div id="overview-risks">Loading…</div></div></div></div>
-          <div class="col-xl-6"><div class="card h-100"><div class="card-head"><h2>Recent alerts</h2><a href="#alerts" class="small">All alerts</a></div><div id="overview-alerts" class="card-body">Loading…</div></div></div>
-          <div class="col-xl-6"><div class="card h-100"><div class="card-head"><h2>Safety recommendations</h2><span class="tag">Based on current risk</span></div><div id="overview-advice" class="card-body">Loading…</div></div></div>
-          <div class="col-12"><div class="card"><div class="card-head"><h2>Historical climate trend</h2><span class="tag">Yearly mean temperature, °C</span></div><div class="card-body chart-box"><canvas id="overview-trend"></canvas></div></div></div>
+
+        <div class="row g-3 mt-0">
+          <div class="col-xl-6"><div class="glass h-100"><div class="card-head"><h2>Recent alerts</h2><a href="#alerts" class="small">All alerts</a></div><div id="overview-alerts" class="card-body">Loading…</div></div></div>
+          <div class="col-xl-6"><div class="glass h-100"><div class="card-head"><h2>Safety recommendations</h2><span class="tag">Based on current risk</span></div><div id="overview-advice" class="card-body">Loading…</div></div></div>
+          <div class="col-12"><div class="glass"><div class="card-head"><h2>Historical climate trend</h2><span class="tag">Historical · yearly mean temperature, °C</span></div><div class="card-body chart-box"><canvas id="overview-trend"></canvas></div></div></div>
         </div>
       </section>
 
       <!-- Weather -->
       <section data-section="weather" hidden>
-        <div class="card mb-3"><div class="card-head"><h2>Current conditions</h2><span class="tag" id="weather-source"></span></div><div class="card-body" id="weather-current">Loading…</div></div>
-        <div class="card mb-3"><div class="card-head"><h2>7-day outlook</h2><span class="tag tag-forecast">Forecast</span></div><div class="card-body"><div class="table-responsive" id="weather-forecast">Loading…</div></div></div>
+        <div class="glass mb-3"><div class="card-head"><h2>Current conditions</h2><span class="tag tag-observed" id="weather-source"></span></div><div class="card-body" id="weather-current">Loading…</div></div>
+        <div class="glass mb-3"><div class="card-head"><h2>7-day outlook</h2><span class="tag tag-forecast">Forecast</span></div><div class="card-body"><div class="table-responsive" id="weather-forecast">Loading…</div></div></div>
         <div class="row g-3">
-          <div class="col-lg-6"><div class="card"><div class="card-head"><h2>Forecast temperature, °C</h2></div><div class="card-body chart-box"><canvas id="forecast-temp"></canvas></div></div></div>
-          <div class="col-lg-6"><div class="card"><div class="card-head"><h2>Forecast rainfall, mm</h2></div><div class="card-body chart-box"><canvas id="forecast-rain"></canvas></div></div></div>
+          <div class="col-lg-6"><div class="glass"><div class="card-head"><h2>Forecast temperature, °C</h2></div><div class="card-body chart-box"><canvas id="forecast-temp"></canvas></div></div></div>
+          <div class="col-lg-6"><div class="glass"><div class="card-head"><h2>Forecast rainfall, mm</h2></div><div class="card-body chart-box"><canvas id="forecast-rain"></canvas></div></div></div>
         </div>
       </section>
 
       <!-- Predictions -->
       <section data-section="predictions" hidden>
-        <div class="d-flex flex-wrap gap-2 align-items-center mb-3">
+        <div class="toolbar">
           <span class="muted me-auto" id="prediction-meta"></span>
           <select id="language" class="form-select form-select-sm w-auto" aria-label="Language of safety instructions">
             {% for code, label in languages.items() %}<option value="{{ code }}" {{ 'selected' if code == current_user.language }}>{{ label }}</option>{% endfor %}
           </select>
           <button type="button" class="btn btn-sm btn-teal" id="run-prediction"><i class="bi bi-arrow-repeat"></i> Run prediction</button>
-          <a class="btn btn-sm btn-outline-light" id="download-report" href="#predictions"><i class="bi bi-file-earmark-pdf"></i> PDF report</a>
+          <a class="btn btn-sm btn-ghost" id="download-report" href="#predictions"><i class="bi bi-file-earmark-pdf"></i> PDF report</a>
         </div>
         <div id="prediction-warnings"></div>
         <div id="prediction-cards" class="row g-3"></div>
-        <div class="card mt-3">
-          <div class="card-head"><h2>Daily model score</h2>
+        <div class="glass mt-3">
+          <div class="card-head"><h2>Daily hazard score (forecast period)</h2>
             <select id="daily-hazard" class="form-select form-select-sm w-auto" aria-label="Hazard"></select></div>
           <div class="card-body chart-box"><canvas id="daily-chart"></canvas></div>
         </div>
-        <p class="muted small mt-3">These are machine-learning risk estimates, not official warnings. Follow your national meteorological and disaster-management authorities.</p>
+        <p class="muted small mt-3">ML and rule estimates are produced by this application and are not official warnings. Follow the Department of Hydrology and Meteorology and the National Disaster Risk Reduction and Management Authority of Nepal.</p>
       </section>
 
       <!-- Map -->
       <section data-section="map" hidden>
-        <div class="card">
+        <div class="glass">
           <div class="card-head flex-wrap gap-2">
-            <h2>Interactive risk map</h2>
-            <div class="d-flex flex-wrap gap-3 align-items-center">
-              <select id="map-hazard" class="form-select form-select-sm w-auto" aria-label="Hazard layer">
-                <option value="all">Highest risk (all hazards)</option><option value="flood">Flood</option>
-                <option value="heatwave">Heatwave</option><option value="landslide">Landslide</option>
-                <option value="cyclone">Cyclone / storm</option><option value="drought">Drought</option>
-                <option value="wildfire">Forest fire</option>
-              </select>
-              <label class="form-check"><input class="form-check-input layer" type="checkbox" value="earthquakes" checked> Earthquakes</label>
-              <label class="form-check"><input class="form-check-input layer" type="checkbox" value="wildfires" checked> Active fires</label>
-              <label class="form-check"><input class="form-check-input layer" type="checkbox" value="official" checked> Official alerts</label>
-              <label class="form-check"><input class="form-check-input layer" type="checkbox" value="temperature"> High temperature</label>
-              <label class="form-check"><input class="form-check-input layer" type="checkbox" value="heat"> Risk heatmap</label>
+            <h2>Nepal risk map</h2>
+            <div class="d-flex flex-wrap gap-2">
+              <label class="chip"><input type="checkbox" class="layer" value="earthquakes" checked><i class="dot quake"></i>Earthquakes (observed)</label>
+              <label class="chip"><input type="checkbox" class="layer" value="wildfires" checked><i class="dot fire"></i>Fires (observed)</label>
+              <label class="chip"><input type="checkbox" class="layer" value="official" checked><i class="bi bi-diamond-fill"></i>Official alerts</label>
+              <label class="chip"><input type="checkbox" class="layer" value="temperature"><i class="bi bi-thermometer-high"></i>High temperature</label>
+              <label class="chip"><input type="checkbox" class="layer" value="heat"><i class="bi bi-bullseye"></i>Risk halo</label>
             </div>
           </div>
-          <div id="full-map" class="map map-full"></div>
-          <div class="card-body">
-            <div class="legend">
-              <span><i class="dot lv-Low"></i>Low</span><span><i class="dot lv-Moderate"></i>Moderate</span>
-              <span><i class="dot lv-High"></i>High</span><span><i class="dot lv-Critical"></i>Critical</span>
-              <span><i class="dot quake"></i>Earthquake (observed)</span><span><i class="dot fire"></i>Fire (observed)</span>
-              <span><i class="bi bi-diamond-fill official"></i>GDACS official alert (Orange/Red)</span>
-            </div>
-            <p class="muted small mb-0" id="map-status">Click anywhere on the map to assess that point.</p>
-          </div>
+          <div id="globe-slot-map" class="globe-slot-map"></div>
+          <div class="card-body"><p class="muted small mb-0" id="map-status">Loading layers…</p></div>
         </div>
       </section>
 
       <!-- Analytics -->
       <section data-section="analytics" hidden>
-        <div class="d-flex gap-2 align-items-center mb-3">
+        <div class="toolbar">
           <span class="muted me-auto" id="analytics-meta"></span>
           <select id="years" class="form-select form-select-sm w-auto" aria-label="Period">
             <option value="5">Last 5 years</option><option value="8" selected>Last 8 years</option><option value="10">Last 10 years</option>
           </select>
         </div>
         <div class="row g-3">
-          <div class="col-lg-6"><div class="card"><div class="card-head"><h2>Monthly temperature, °C</h2></div><div class="card-body chart-box"><canvas id="monthly-temp"></canvas></div></div></div>
-          <div class="col-lg-6"><div class="card"><div class="card-head"><h2>Monthly rainfall, mm</h2></div><div class="card-body chart-box"><canvas id="monthly-rain"></canvas></div></div></div>
-          <div class="col-lg-6"><div class="card"><div class="card-head"><h2>Seasonal temperature, °C</h2></div><div class="card-body chart-box"><canvas id="season-temp"></canvas></div></div></div>
-          <div class="col-lg-6"><div class="card"><div class="card-head"><h2>Seasonal rainfall, mm</h2></div><div class="card-body chart-box"><canvas id="season-rain"></canvas></div></div></div>
-          <div class="col-lg-4"><div class="card"><div class="card-head"><h2>Hot days per year</h2></div><div class="card-body chart-box"><canvas id="hot-days"></canvas></div></div></div>
-          <div class="col-lg-4"><div class="card"><div class="card-head"><h2>Very heavy rain days</h2></div><div class="card-body chart-box"><canvas id="heavy-days"></canvas></div></div></div>
-          <div class="col-lg-4"><div class="card"><div class="card-head"><h2>Earthquakes M4.5+ within 500 km</h2></div><div class="card-body chart-box"><canvas id="quake-years"></canvas></div></div></div>
-          <div class="col-12"><div class="card"><div class="card-head"><h2>Yearly comparison</h2></div><div class="card-body table-responsive" id="yearly-table"></div></div></div>
-          <div class="col-lg-8"><div class="card"><div class="card-head"><h2>Current risk distribution, monitored locations</h2></div><div class="card-body chart-box"><canvas id="distribution"></canvas></div></div></div>
-          <div class="col-lg-4"><div class="card"><div class="card-head"><h2>Alerts raised, by type</h2></div><div class="card-body chart-box"><canvas id="alert-types"></canvas></div></div></div>
+          <div class="col-lg-6"><div class="glass"><div class="card-head"><h2>Monthly temperature, °C</h2></div><div class="card-body chart-box"><canvas id="monthly-temp"></canvas></div></div></div>
+          <div class="col-lg-6"><div class="glass"><div class="card-head"><h2>Monthly rainfall, mm</h2></div><div class="card-body chart-box"><canvas id="monthly-rain"></canvas></div></div></div>
+          <div class="col-lg-6"><div class="glass"><div class="card-head"><h2>Seasonal temperature, °C</h2></div><div class="card-body chart-box"><canvas id="season-temp"></canvas></div></div></div>
+          <div class="col-lg-6"><div class="glass"><div class="card-head"><h2>Seasonal rainfall, mm</h2></div><div class="card-body chart-box"><canvas id="season-rain"></canvas></div></div></div>
+          <div class="col-lg-4"><div class="glass"><div class="card-head"><h2>Hot days per year</h2></div><div class="card-body chart-box"><canvas id="hot-days"></canvas></div></div></div>
+          <div class="col-lg-4"><div class="glass"><div class="card-head"><h2>Very heavy rain days</h2></div><div class="card-body chart-box"><canvas id="heavy-days"></canvas></div></div></div>
+          <div class="col-lg-4"><div class="glass"><div class="card-head"><h2>Earthquakes M4.5+ within 200 km</h2></div><div class="card-body chart-box"><canvas id="quake-years"></canvas></div></div></div>
+          <div class="col-12"><div class="glass"><div class="card-head"><h2>Yearly comparison</h2></div><div class="card-body table-responsive" id="yearly-table"></div></div></div>
+          <div class="col-lg-8"><div class="glass"><div class="card-head"><h2>Current risk distribution, monitored locations</h2></div><div class="card-body chart-box"><canvas id="distribution"></canvas></div></div></div>
+          <div class="col-lg-4"><div class="glass"><div class="card-head"><h2>Alerts raised, by type</h2></div><div class="card-body chart-box"><canvas id="alert-types"></canvas></div></div></div>
         </div>
       </section>
 
       <!-- Alerts -->
       <section data-section="alerts" hidden>
-        <div class="card mb-3">
+        <div class="glass mb-3">
           <div class="card-head flex-wrap gap-2"><h2>Disaster alerts</h2>
             <div class="d-flex gap-3 align-items-center">
               <label class="form-check"><input class="form-check-input" type="checkbox" id="alerts-mine"> My locations</label>
@@ -161,18 +215,18 @@
           </div>
           <div class="card-body" id="alert-list">Loading…</div>
         </div>
-        <div class="card"><div class="card-head"><h2>My notification history</h2><button type="button" class="btn btn-sm btn-outline-light" id="mark-read">Mark all read</button></div><div class="card-body" id="notification-list">Loading…</div></div>
+        <div class="glass"><div class="card-head"><h2>My notification history</h2><button type="button" class="btn btn-sm btn-ghost" id="mark-read">Mark all read</button></div><div class="card-body" id="notification-list">Loading…</div></div>
       </section>
 
       <!-- Settings -->
       <section data-section="settings" hidden>
         <div class="row g-3">
-          <div class="col-lg-6"><div class="card"><div class="card-head"><h2>Profile and notifications</h2></div><div class="card-body">
+          <div class="col-lg-6"><div class="glass"><div class="card-head"><h2>Profile and notifications</h2></div><div class="card-body">
             <form id="profile-form">
               <label class="form-label" for="p-name">Name</label><input class="form-control mb-2" id="p-name" name="name" maxlength="80">
               <label class="form-label" for="p-language">Safety instruction language</label>
               <select class="form-select mb-2" id="p-language" name="language">{% for code, label in languages.items() %}<option value="{{ code }}">{{ label }}</option>{% endfor %}</select>
-              <label class="form-label" for="p-phone">Phone for SMS (international format)</label><input class="form-control mb-2" id="p-phone" name="phone" placeholder="+91…">
+              <label class="form-label" for="p-phone">Phone for SMS (international format)</label><input class="form-control mb-2" id="p-phone" name="phone" placeholder="+977…">
               <label class="form-check"><input class="form-check-input" type="checkbox" name="email_alerts" id="p-email"> Email me alerts</label>
               <label class="form-check mb-2"><input class="form-check-input" type="checkbox" name="sms_alerts" id="p-sms"> Text me alerts</label>
               <p class="muted small" id="channel-status"></p>
@@ -180,12 +234,12 @@
             </form>
           </div></div></div>
           <div class="col-lg-6">
-            <div class="card mb-3"><div class="card-head"><h2>Followed locations</h2></div><div class="card-body" id="subscription-list">Loading…</div></div>
-            <div class="card"><div class="card-head"><h2>Change password</h2></div><div class="card-body">
+            <div class="glass mb-3"><div class="card-head"><h2>Followed locations</h2></div><div class="card-body" id="subscription-list">Loading…</div></div>
+            <div class="glass"><div class="card-head"><h2>Change password</h2></div><div class="card-body">
               <form id="password-form">
                 <input class="form-control mb-2" type="password" name="current_password" placeholder="Current password" autocomplete="current-password" aria-label="Current password">
                 <input class="form-control mb-2" type="password" name="new_password" placeholder="New password" autocomplete="new-password" aria-label="New password">
-                <button class="btn btn-outline-light">Change password</button>
+                <button class="btn btn-ghost">Change password</button>
               </form>
             </div></div>
           </div>
@@ -196,10 +250,10 @@
       <!-- Administration -->
       <section data-section="admin" hidden>
         <div class="row g-3 mb-3" id="admin-stats"></div>
-        <div class="card mb-3"><div class="card-head"><h2>Prediction models</h2><button type="button" class="btn btn-sm btn-teal" id="retrain">Retrain all</button></div><div class="card-body table-responsive" id="admin-models"></div></div>
+        <div class="glass mb-3"><div class="card-head"><h2>Prediction models</h2><button type="button" class="btn btn-sm btn-teal" id="retrain">Retrain all</button></div><div class="card-body table-responsive" id="admin-models"></div></div>
         <div class="row g-3">
-          <div class="col-lg-8"><div class="card"><div class="card-head"><h2>Users</h2></div><div class="card-body table-responsive" id="admin-users"></div></div></div>
-          <div class="col-lg-4"><div class="card"><div class="card-head"><h2>Datasets</h2></div><div class="card-body" id="admin-datasets"></div></div></div>
+          <div class="col-lg-8"><div class="glass"><div class="card-head"><h2>Users</h2></div><div class="card-body table-responsive" id="admin-users"></div></div></div>
+          <div class="col-lg-4"><div class="glass"><div class="card-head"><h2>Datasets</h2></div><div class="card-body" id="admin-datasets"></div></div></div>
         </div>
       </section>
       {% endif %}
@@ -208,11 +262,11 @@
 </div>
 {% endblock %}
 {% block scripts %}
+<script src="{{ url_for('static', filename='js/cesium-config.js') }}"></script>
+<script src="https://cdn.jsdelivr.net/npm/cesium@1.135.0/Build/Cesium/Cesium.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/leaflet.heat@0.2.0/dist/leaflet-heat.js"></script>
 <script src="{{ url_for('static', filename='js/charts.js') }}"></script>
-<script src="{{ url_for('static', filename='js/map.js') }}"></script>
+<script src="{{ url_for('static', filename='js/globe.js') }}"></script>
 <script src="{{ url_for('static', filename='js/app.js') }}"></script>
 {% if current_user.is_admin %}<script src="{{ url_for('static', filename='js/admin.js') }}"></script>{% endif %}
 {% endblock %}

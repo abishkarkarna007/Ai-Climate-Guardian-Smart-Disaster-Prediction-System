@@ -6,12 +6,11 @@ downloading anything twice.
 
     python -m ml_pipeline.collect
 
-Sources (no API key needed):
+Everything is restricted to Nepal. Sources (no API key needed):
     Open-Meteo archive (ERA5 reanalysis) and flood API (GloFAS)
-    NASA Global Landslide Catalog
-    NASA EONET wildfire events
-    NOAA IBTrACS tropical cyclone best tracks
-    US Drought Monitor county statistics
+    NASA Global Landslide Catalog (events in Nepal)
+    NASA FIRMS MODIS yearly country files (active-fire detections in Nepal)
+    USGS earthquake catalogue (Nepal and its immediate border region)
 """
 import hashlib
 import json
@@ -36,17 +35,15 @@ ARCHIVE_URL = "https://archive-api.open-meteo.com/v1/archive"
 FLOOD_URL = "https://flood-api.open-meteo.com/v1/flood"
 GLC_URL = ("https://data.nasa.gov/docs/legacy/Global_Landslide_Catalog_Export/"
            "Global_Landslide_Catalog_Export_rows.csv")
-EONET_URL = "https://eonet.gsfc.nasa.gov/api/v3/events"
-IBTRACS_URL = ("https://www.ncei.noaa.gov/data/international-best-track-archive-for-climate-"
-               "stewardship-ibtracs/v04r01/access/csv/ibtracs.{basin}.list.v04r01.csv")
-USDM_URL = ("https://usdmdataservices.unl.edu/api/CountyStatistics/"
-            "GetDroughtSeverityStatisticsByAreaPercent")
+MODIS_URL = "https://firms.modaps.eosdis.nasa.gov/data/country/modis/{year}/modis_{year}_Nepal.csv"
+USGS_QUERY = "https://earthquake.usgs.gov/fdsnws/event/1/query"
 
 START, END = "2016-01-01", "2024-12-31"
 NORMALS_UNTIL = "2021-12-31"  # climatology uses the training period only
 EVENTS_PER_HAZARD = 220
 NEGATIVES_PER_EVENT = 2
 SEED = 42
+FIRE_YEARS = (2015, 2024)
 
 log = logging.getLogger("collect")
 session = requests.Session()
@@ -135,76 +132,61 @@ def collect_sites() -> None:
     (PROCESSED / "normals.json").write_text(json.dumps(normals), encoding="utf-8")
 
 
-def collect_drought() -> None:
-    rows = []
-    for site in (s for s in SITES if s.get("fips")):
-        log.info("Drought labels %s", site["name"])
-        text = fetch(USDM_URL, {"aoi": site["fips"], "startdate": "1/1/2016",
-                                "enddate": "12/31/2024", "statisticsType": "1"}, pause=1)
-        table = pd.read_csv(pd.io.common.StringIO(text))
-        for _, row in table.iterrows():
-            rows.append({"site": site["key"],
-                         "date": datetime.strptime(str(int(row["MapDate"])), "%Y%m%d").date(),
-                         "d2_area": float(row["D2"]) + float(row["D3"]) + float(row["D4"])
-                         if "D2" in row else 0.0})
-    table = pd.DataFrame(rows)
-    # statisticsType=1 reports exclusive categories, so D2+D3+D4 is the D2-or-worse area.
-    table.to_csv(PROCESSED / "drought_labels.csv", index=False)
-
-
-def collect_storms() -> None:
-    """Days on which a tropical storm (>= 34 kt) was within 250 km of a coastal site."""
-    tracks = []
-    for basin in ("NI", "WP", "NA"):
-        log.info("IBTrACS %s", basin)
-        text = fetch(IBTRACS_URL.format(basin=basin), name=f"ibtracs_{basin}.csv")
-        table = pd.read_csv(pd.io.common.StringIO(text), skiprows=[1], low_memory=False,
-                            usecols=["SID", "NAME", "ISO_TIME", "LAT", "LON", "WMO_WIND", "USA_WIND"],
-                            keep_default_na=False)
-        table = table[table["ISO_TIME"].str[:4].between("2016", "2024")]
-        tracks.append(table)
-    table = pd.concat(tracks)
-    for column in ("LAT", "LON", "WMO_WIND", "USA_WIND"):
-        table[column] = pd.to_numeric(table[column], errors="coerce")
-    table = table[table[["WMO_WIND", "USA_WIND"]].max(axis=1) >= 34]
-    table["date"] = table["ISO_TIME"].str[:10]
-    rows = []
-    for site in (s for s in SITES if s.get("coastal")):
-        near = table[haversine(site["lat"], site["lon"], table["LAT"], table["LON"]) <= 250]
-        for day, name in near.groupby("date")["NAME"].first().items():
-            rows.append({"site": site["key"], "date": day, "storm": name})
-    pd.DataFrame(rows).to_csv(PROCESSED / "storm_days.csv", index=False)
-
-
-def haversine(lat1, lon1, lat2, lon2):
-    lat1, lon1, lat2, lon2 = map(np.radians, (lat1, lon1, lat2, lon2))
-    a = np.sin((lat2 - lat1) / 2) ** 2 + np.cos(lat1) * np.cos(lat2) * np.sin((lon2 - lon1) / 2) ** 2
-    return 6371 * 2 * np.arcsin(np.sqrt(a))
-
-
-def landslide_events() -> pd.DataFrame:
+def landslide_catalog() -> pd.DataFrame:
+    """Every catalogued landslide in Nepal, also shipped for local history."""
     text = fetch(GLC_URL, name="nasa_global_landslide_catalog.csv")
     table = pd.read_csv(pd.io.common.StringIO(text), low_memory=False)
+    table = table[table["country_code"] == "NP"].copy()
     table["date"] = pd.to_datetime(table["event_date"], format="%m/%d/%Y %I:%M:%S %p", errors="coerce")
+    table = table.dropna(subset=["date", "latitude", "longitude"])
+    columns = ["date", "latitude", "longitude", "landslide_trigger", "location_accuracy", "fatality_count"]
+    table[columns].sort_values("date").to_csv(PROCESSED / "nepal_landslides.csv", index=False,
+                                              date_format="%Y-%m-%d")
+    return table[columns]
+
+
+def landslide_events(catalog: pd.DataFrame) -> pd.DataFrame:
+    """Rain-triggered events located to within 5 km."""
     rain = ["rain", "downpour", "continuous_rain", "monsoon", "tropical_cyclone"]
-    table = table[table["landslide_trigger"].isin(rain)
-                  & table["location_accuracy"].isin(["exact", "1km", "5km"])
-                  & table["date"].between("2008-01-01", "2016-12-31")]
-    return table[["date", "latitude", "longitude"]].dropna()
+    return catalog[catalog["landslide_trigger"].isin(rain)
+                   & catalog["location_accuracy"].isin(["exact", "1km", "5km"])]
 
 
-def wildfire_events() -> pd.DataFrame:
-    rows = []
-    for year in range(2018, 2025):
-        text = fetch(EONET_URL, {"category": "wildfires", "status": "all",
-                                 "start": f"{year}-01-01", "end": f"{year}-12-31", "limit": 600}, pause=2)
-        for event in json.loads(text).get("events", []):
-            geometry = event.get("geometry") or []
-            if geometry and geometry[0].get("type") == "Point":
-                lon, lat = geometry[0]["coordinates"][:2]
-                rows.append({"date": pd.Timestamp(geometry[0]["date"][:10]),
-                             "latitude": lat, "longitude": lon})
-    return pd.DataFrame(rows)
+def fire_detections() -> pd.DataFrame:
+    """MODIS vegetation-fire detections; also shipped as counts per 0.05 degree cell."""
+    frames = []
+    for year in range(FIRE_YEARS[0], FIRE_YEARS[1] + 1):
+        text = fetch(MODIS_URL.format(year=year), name=f"modis_{year}_Nepal.csv", pause=1)
+        frames.append(pd.read_csv(pd.io.common.StringIO(text), parse_dates=["acq_date"]))
+    table = pd.concat(frames)
+    table = table[(table["type"] == 0) & (table["confidence"] >= 50)]
+    cells = table.assign(latitude=(table["latitude"] * 20).round() / 20,
+                         longitude=(table["longitude"] * 20).round() / 20)
+    cells = cells.groupby(["latitude", "longitude"]).size().reset_index(name="detections")
+    cells.round(3).to_csv(PROCESSED / "nepal_fire_cells.csv", index=False)
+    return table
+
+
+def wildfire_events(detections: pd.DataFrame) -> pd.DataFrame:
+    """Days with at least three confident detections within roughly 10 km."""
+    strong = detections[(detections["confidence"] >= 70) & (detections["acq_date"].dt.year >= 2017)]
+    cells = strong.assign(cell_lat=strong["latitude"].round(1), cell_lon=strong["longitude"].round(1))
+    grouped = cells.groupby(["acq_date", "cell_lat", "cell_lon"]).agg(
+        latitude=("latitude", "mean"), longitude=("longitude", "mean"), count=("frp", "size")).reset_index()
+    return grouped[grouped["count"] >= 3].rename(columns={"acq_date": "date"})[
+        ["date", "latitude", "longitude"]]
+
+
+def collect_earthquakes() -> None:
+    """USGS M4+ since 1950. The box includes the border region that shakes Nepal."""
+    text = fetch(USGS_QUERY, {"format": "csv", "starttime": "1950-01-01", "endtime": END,
+                              "minmagnitude": 4, "minlatitude": 25.8, "maxlatitude": 31.0,
+                              "minlongitude": 79.5, "maxlongitude": 88.8, "orderby": "time-asc"})
+    table = pd.read_csv(pd.io.common.StringIO(text))
+    table = table[table["type"] == "earthquake"]
+    table["date"] = table["time"].str[:10]
+    table[["date", "latitude", "longitude", "depth", "mag"]].to_csv(
+        PROCESSED / "nepal_earthquakes.csv", index=False)
 
 
 def case_crossover(events: pd.DataFrame, hazard: str, first_year: int, last_year: int) -> None:
@@ -234,10 +216,11 @@ def case_crossover(events: pd.DataFrame, hazard: str, first_year: int, last_year
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
     PROCESSED.mkdir(parents=True, exist_ok=True)
-    collect_storms()
-    collect_drought()
-    case_crossover(landslide_events(), "landslide", 2008, 2016)
-    case_crossover(wildfire_events(), "wildfire", 2018, 2024)
+    collect_earthquakes()
+    catalog = landslide_catalog()
+    detections = fire_detections()
+    case_crossover(landslide_events(catalog), "landslide", 2007, 2016)
+    case_crossover(wildfire_events(detections), "wildfire", 2017, 2024)
     collect_sites()
     log.info("Collection complete")
 

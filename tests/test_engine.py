@@ -31,7 +31,7 @@ def test_heatwave_needs_three_hot_days(sample_frame):
 def test_rules_follow_thresholds_and_report_missing_data():
     assert rule_level("flood", {"rain_1d": 10, "rain_3d": 20}) == "Low"
     assert rule_level("flood", {"rain_1d": 210, "rain_3d": 220}) == "Critical"
-    assert rule_level("cyclone", {"pressure": 990, "wind": 95}) == "High"
+    assert rule_level("cyclone", {"wind": 70, "rain_1d": 0}) == "High"
     assert rule_level("wildfire", {"tmax": float("nan"), "rh": 10, "wind": 40}) is None
 
 

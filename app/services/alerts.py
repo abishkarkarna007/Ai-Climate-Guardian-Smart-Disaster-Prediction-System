@@ -9,7 +9,7 @@ from app.ai_engine.recommendations import guidance
 from app.ai_engine.rules import LEVELS
 from app.extensions import db
 from app.models import Alert, Location, Notification, Subscription, utcnow
-from app.services import hazards, notify
+from app.services import geo, hazards, locations as places, notify
 from app.services.http import UpstreamError
 from app.services.prediction import predict
 
@@ -26,7 +26,7 @@ def run_scan() -> dict:
         return {"status": "already_running"}
     try:
         subscribed = db.session.query(Subscription.location_id)
-        locations = Location.query.filter(db.or_(Location.monitored, Location.id.in_(subscribed))).all()
+        locations = places.tracked(db.or_(Location.monitored, Location.id.in_(subscribed)))
         quakes, official = _observed_feeds()
         scanned, failed = 0, 0
         for location in locations:
@@ -63,7 +63,8 @@ def refresh_location(location: Location, quakes: list | None, official: list | N
     """Run a prediction for one location and sync its alerts with reality."""
     report = predict(location)
     warranted = [_from_prediction(location, p) for p in report["predictions"]
-                 if p["level"] in LEVELS and LEVELS.index(p["level"]) >= ALERT_FROM]
+                 if p["method"] != "history"  # past seismicity is not a warning
+                 and p["level"] in LEVELS and LEVELS.index(p["level"]) >= ALERT_FROM]
     managed = ["ml_estimate", "rule_estimate"]
     if quakes is not None:
         managed.append("observed")
@@ -120,6 +121,8 @@ def _from_official(location: Location, events: list) -> list[dict]:
     result = {}
     for event in events:
         if event["level"] not in ("Orange", "Red") or event["hazard"] == "earthquake":
+            continue
+        if "Nepal" not in event["country"] and not geo.in_nepal(event["latitude"], event["longitude"]):
             continue
         away = hazards.distance_km(location.latitude, location.longitude,
                                    event["latitude"], event["longitude"])

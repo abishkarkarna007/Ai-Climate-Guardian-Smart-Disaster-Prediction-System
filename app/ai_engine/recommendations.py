@@ -8,6 +8,28 @@ real-world deployment.
 LANGUAGES = {"en": "English", "hi": "हिन्दी", "ta": "தமிழ்", "es": "Español"}
 
 GUIDANCE = {
+    "earthquake": {
+        "en": {"measures": ["Secure shelves, cylinders and heavy furniture to the walls.",
+                            "Keep an emergency kit with water, food, medicines, a torch and documents.",
+                            "Practise Drop, Cover and Hold On, and agree a family meeting point.",
+                            "Have the building checked and follow the National Building Code when building."],
+               "evacuation": "During shaking stay under sturdy cover. Once it stops, move to open ground away from buildings, walls and slopes, and expect aftershocks."},
+        "hi": {"measures": ["अलमारियाँ, गैस सिलेंडर और भारी फ़र्नीचर दीवार से बाँधें।",
+                            "पानी, भोजन, दवाइयाँ, टॉर्च और दस्तावेज़ों वाली आपातकालीन किट रखें।",
+                            "झुको, ढको और पकड़ो का अभ्यास करें और परिवार के मिलने की जगह तय करें।",
+                            "भवन की जाँच कराएँ और निर्माण में भवन संहिता का पालन करें।"],
+               "evacuation": "कंपन के दौरान मज़बूत आड़ के नीचे रहें। रुकने पर इमारतों, दीवारों और ढलानों से दूर खुले स्थान पर जाएँ; आफ़्टरशॉक आ सकते हैं।"},
+        "ta": {"measures": ["அலமாரிகள், எரிவாயு உருளைகள் மற்றும் கனமான பொருட்களைச் சுவருடன் பொருத்துங்கள்.",
+                            "தண்ணீர், உணவு, மருந்து, விளக்கு, ஆவணங்கள் கொண்ட அவசரப் பையை வைத்திருங்கள்.",
+                            "குனிந்து, மறைந்து, பிடித்துக்கொள்ளும் பயிற்சி செய்து, குடும்பம் சந்திக்கும் இடத்தைத் தீர்மானியுங்கள்.",
+                            "கட்டடத்தைச் சோதித்து, கட்டும்போது கட்டட விதிகளைப் பின்பற்றுங்கள்."],
+               "evacuation": "அதிர்வின் போது உறுதியான மறைவின் கீழ் இருங்கள். நின்றதும் கட்டடங்கள், சுவர்கள், சரிவுகளிலிருந்து விலகி திறந்த வெளிக்குச் செல்லுங்கள்; பின்னதிர்வுகள் வரலாம்."},
+        "es": {"measures": ["Fije estanterías, bombonas de gas y muebles pesados a las paredes.",
+                            "Tenga un kit de emergencia con agua, comida, medicinas, linterna y documentos.",
+                            "Practique agacharse, cubrirse y agarrarse, y acuerde un punto de reunión.",
+                            "Haga revisar el edificio y respete la normativa al construir."],
+               "evacuation": "Durante el temblor permanezca bajo una protección firme. Cuando pare, salga a un espacio abierto lejos de edificios, muros y laderas; espere réplicas."},
+    },
     "flood": {
         "en": {"measures": ["Move valuables, documents and medicines to a higher floor.",
                             "Store drinking water and charge phones and power banks.",
@@ -75,26 +97,26 @@ GUIDANCE = {
                "evacuation": "Si oye un estruendo o ve moverse el suelo, salga de inmediato apartándose lateralmente del recorrido del deslizamiento."},
     },
     "cyclone": {
-        "en": {"measures": ["Follow official meteorological bulletins.",
-                            "Secure loose objects, roofs and windows.",
-                            "Keep an emergency kit with water, food, torch and medicines for 3 days.",
-                            "Fishermen and boats should stay ashore."],
-               "evacuation": "If you live near the coast or in a weak structure, move to a cyclone shelter when authorities advise."},
-        "hi": {"measures": ["मौसम विभाग की आधिकारिक सूचनाओं का पालन करें।",
-                            "ढीली वस्तुएँ, छत और खिड़कियाँ मज़बूती से बाँधें।",
-                            "3 दिन के लिए पानी, भोजन, टॉर्च और दवाइयों की आपातकालीन किट रखें।",
-                            "मछुआरे और नावें तट पर ही रहें।"],
-               "evacuation": "यदि आप तट के पास या कमज़ोर मकान में रहते हैं तो प्रशासन के निर्देश पर चक्रवात आश्रय में जाएँ।"},
-        "ta": {"measures": ["அதிகாரப்பூர்வ வானிலை அறிவிப்புகளைப் பின்பற்றுங்கள்.",
-                            "தளர்வான பொருட்கள், கூரை, ஜன்னல்களைப் பாதுகாப்பாகக் கட்டுங்கள்.",
-                            "3 நாட்களுக்கான நீர், உணவு, டார்ச், மருந்துகள் கொண்ட அவசரப் பையை வைத்திருங்கள்.",
-                            "மீனவர்களும் படகுகளும் கரையிலேயே இருக்க வேண்டும்."],
-               "evacuation": "கடலோரத்தில் அல்லது பலவீனமான வீட்டில் வசித்தால், அதிகாரிகள் அறிவுறுத்தும்போது புயல் பாதுகாப்பு மையத்திற்குச் செல்லுங்கள்."},
-        "es": {"measures": ["Siga los boletines meteorológicos oficiales.",
-                            "Asegure objetos sueltos, techos y ventanas.",
-                            "Tenga un kit con agua, comida, linterna y medicinas para 3 días.",
-                            "Los pescadores y embarcaciones deben permanecer en tierra."],
-               "evacuation": "Si vive cerca de la costa o en una construcción débil, vaya a un refugio cuando las autoridades lo indiquen."},
+        "en": {"measures": ["Follow weather bulletins from the Department of Hydrology and Meteorology.",
+                            "Secure loose roofing sheets, windows and outdoor objects.",
+                            "Stay indoors during lightning; avoid open ground, ridges and lone trees.",
+                            "Watch streams and gullies, which can rise suddenly after cloudbursts."],
+               "evacuation": "Leave riverbanks, temporary shelters and weak structures for a solid building before the storm arrives. Delay mountain travel."},
+        "hi": {"measures": ["जल तथा मौसम विज्ञान विभाग की मौसम सूचनाओं का पालन करें।",
+                            "टीन की छत, खिड़कियाँ और बाहर रखी ढीली वस्तुएँ सुरक्षित करें।",
+                            "बिजली कड़कने पर घर के अंदर रहें; खुले मैदान, चोटियों और अकेले पेड़ों से दूर रहें।",
+                            "नालों पर नज़र रखें, बादल फटने पर पानी अचानक बढ़ सकता है।"],
+               "evacuation": "तूफ़ान से पहले नदी किनारे, अस्थायी आश्रय और कमज़ोर ढाँचे छोड़कर पक्की इमारत में जाएँ। पहाड़ी यात्रा टालें।"},
+        "ta": {"measures": ["நீரியல் மற்றும் வானிலைத் துறையின் அறிவிப்புகளைப் பின்பற்றுங்கள்.",
+                            "கூரைத் தகடுகள், ஜன்னல்கள் மற்றும் வெளியில் உள்ள பொருட்களைப் பாதுகாக்கவும்.",
+                            "மின்னலின் போது வீட்டிற்குள் இருங்கள்; திறந்தவெளி, மலை உச்சி, தனி மரங்களைத் தவிர்க்கவும்.",
+                            "ஓடைகளைக் கவனியுங்கள்; கனமழைக்குப் பின் நீர் திடீரென உயரலாம்."],
+               "evacuation": "புயல் வருமுன் ஆற்றங்கரை, தற்காலிக குடில்கள், பலவீனமான கட்டடங்களை விட்டு உறுதியான கட்டடத்திற்குச் செல்லுங்கள். மலைப் பயணத்தைத் தள்ளிப்போடுங்கள்."},
+        "es": {"measures": ["Siga los boletines del Departamento de Hidrología y Meteorología.",
+                            "Asegure chapas del tejado, ventanas y objetos sueltos.",
+                            "Quédese dentro durante los rayos; evite campo abierto, crestas y árboles aislados.",
+                            "Vigile arroyos y barrancos, que pueden crecer de repente tras lluvias intensas."],
+               "evacuation": "Antes de la tormenta, deje las riberas y las construcciones débiles y vaya a un edificio sólido. Aplace los viajes de montaña."},
     },
     "heatwave": {
         "en": {"measures": ["Drink water frequently, even when not thirsty.",
@@ -142,14 +164,8 @@ GUIDANCE = {
     },
 }
 
-EARTHQUAKE_MEASURES = ["Drop, cover and hold on during shaking.",
-                       "Expect aftershocks and stay away from damaged buildings.",
-                       "If on the coast and shaking was strong, move to high ground."]
-
-
 def guidance(hazard: str, language: str = "en") -> dict:
     entry = GUIDANCE.get(hazard)
     if not entry:
-        return {"measures": EARTHQUAKE_MEASURES if hazard == "earthquake"
-                else ["Follow instructions from local authorities."], "evacuation": ""}
+        return {"measures": ["Follow instructions from local authorities."], "evacuation": ""}
     return entry.get(language, entry["en"])

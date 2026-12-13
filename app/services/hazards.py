@@ -2,12 +2,12 @@
 import csv
 import io
 import logging
-import math
 from datetime import datetime, timezone
 
 from flask import current_app
 
 from app.models import iso, utcnow
+from app.services import geo
 from app.services.http import UpstreamError, cache_get, cache_put, fetch_json, fetch_text
 
 log = logging.getLogger(__name__)
@@ -16,17 +16,18 @@ USGS_FEED = "https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/2.5_week.
 USGS_COUNT = "https://earthquake.usgs.gov/fdsnws/event/1/count"
 GDACS_URL = "https://www.gdacs.org/gdacsapi/api/events/geteventlist/EVENTS4APP"
 EONET_URL = "https://eonet.gsfc.nasa.gov/api/v3/events"
-FIRMS_URL = "https://firms.modaps.eosdis.nasa.gov/api/area/csv/{key}/VIIRS_SNPP_NRT/world/1"
+FIRMS_URL = "https://firms.modaps.eosdis.nasa.gov/api/area/csv/{key}/VIIRS_SNPP_NRT/80,26,88.3,30.5/1"
 
 GDACS_TYPES = {"EQ": "earthquake", "TC": "cyclone", "FL": "flood", "DR": "drought",
                "WF": "wildfire", "VO": "volcano"}
 
 
-def distance_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
-    p1, p2 = math.radians(lat1), math.radians(lat2)
-    a = (math.sin((p2 - p1) / 2) ** 2
-         + math.cos(p1) * math.cos(p2) * math.sin(math.radians(lon2 - lon1) / 2) ** 2)
-    return 6371 * 2 * math.asin(min(1.0, math.sqrt(a)))
+distance_km = geo.distance_km
+
+
+def nepal_events(layer: dict) -> dict:
+    """The layer reduced to events whose position is inside Nepal."""
+    return dict(layer, events=[e for e in layer["events"] if geo.in_nepal(e["latitude"], e["longitude"])])
 
 
 def earthquakes() -> dict:
@@ -46,7 +47,7 @@ def earthquakes() -> dict:
 def earthquake_count(lat: float, lon: float, year: int) -> int | None:
     try:
         data, _ = fetch_json(USGS_COUNT, {
-            "format": "geojson", "latitude": lat, "longitude": lon, "maxradiuskm": 500,
+            "format": "geojson", "latitude": lat, "longitude": lon, "maxradiuskm": 200,
             "minmagnitude": 4.5, "starttime": f"{year}-01-01", "endtime": f"{year + 1}-01-01",
         }, ttl=86400 * 7)
         return data["count"]
@@ -56,7 +57,7 @@ def earthquake_count(lat: float, lon: float, year: int) -> int | None:
 
 def official_alerts() -> dict:
     """Current GDACS (UN / European Commission) multi-hazard alerts."""
-    data, meta = fetch_json(GDACS_URL, ttl=900)
+    data, meta = fetch_json(GDACS_URL, ttl=900, timeout=8)
     events = []
     for feature in data.get("features", []):
         props = feature["properties"]
@@ -98,11 +99,11 @@ def wildfires() -> dict:
 
 
 def _firms(key: str) -> dict:
-    cache_key = "firms:world"
+    cache_key = "firms:nepal"
     cached = cache_get(cache_key)
     if not cached or (utcnow() - cached.fetched_at).total_seconds() > 3600:
         rows = list(csv.DictReader(io.StringIO(fetch_text(FIRMS_URL.format(key=key), timeout=60))))
-        if not rows or "latitude" not in rows[0]:
+        if rows and "latitude" not in rows[0]:
             raise ValueError("unexpected FIRMS response")
         rows.sort(key=lambda r: float(r.get("frp") or 0), reverse=True)
         events = [{"latitude": float(r["latitude"]), "longitude": float(r["longitude"]),
@@ -110,6 +111,6 @@ def _firms(key: str) -> dict:
                    "time": f"{r['acq_date']} {r['acq_time']}"} for r in rows[:1500]]
         cache_put(cache_key, events)
         cached = cache_get(cache_key)
-    return {"events": cached.payload, "source": "NASA FIRMS VIIRS (strongest 1500, last 24 h)",
+    return {"events": cached.payload, "source": "NASA FIRMS VIIRS (last 24 h)",
             "data_kind": "observed", "fallback": False, "stale": False,
             "fetched_at": iso(cached.fetched_at)}

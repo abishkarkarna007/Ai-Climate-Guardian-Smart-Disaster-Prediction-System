@@ -5,6 +5,8 @@ import unicodedata
 
 from flask import request
 
+from app.services import geo
+
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]{2,}$")
 PHONE_RE = re.compile(r"^\+[1-9]\d{7,14}$")
 
@@ -62,5 +64,14 @@ def clean_float(value, field: str, low: float, high: float) -> float:
 
 
 def coordinates(source) -> tuple[float, float]:
+    """A point inside Nepal; anything else is rejected."""
+    lat, lon = any_coordinates(source)
+    if not geo.in_nepal(lat, lon):
+        raise ValidationError(geo.OUTSIDE_MESSAGE)
+    return lat, lon
+
+
+def any_coordinates(source) -> tuple[float, float]:
+    """A valid point anywhere (only for telling a visitor whether they are in Nepal)."""
     return (round(clean_float(source.get("lat"), "lat", -90, 90), 4),
             round(clean_float(source.get("lon"), "lon", -180, 180), 4))

@@ -18,7 +18,7 @@ def build_pdf(report: dict, current: dict | None) -> io.BytesIO:
     location = report["location"]
     text = lambda value, style="BodyText": Paragraph(escape(str(value)), styles[style])
 
-    story = [text("AI Climate Guardian - Disaster Risk Report", "Title"),
+    story = [text("AI Climate Guardian - Nepal Disaster Risk Report", "Title"),
              text(f"{location['name']}, {location['country']} "
                   f"({location['latitude']}, {location['longitude']})", "Heading2"),
              text(f"Generated {report['generated_at']} (UTC). {report['disclaimer']}"),
@@ -36,7 +36,7 @@ def build_pdf(report: dict, current: dict | None) -> io.BytesIO:
     for index, item in enumerate(report["predictions"], 1):
         rows.append([item["label"], item["level"],
                      "-" if item["score"] is None else f"{item['score']:.2f}",
-                     item["target_date"] or "-", "ML" if item["method"] == "ml" else "Rule"])
+                     item["target_date"] or "-", {"ml": "ML", "rule": "Rule", "history": "History"}[item["method"]]])
         style.append(("TEXTCOLOR", (1, index), (1, index), colors.HexColor(LEVEL_COLORS[item["level"]])))
     table = Table(rows, repeatRows=1)
     table.setStyle(TableStyle(style))
@@ -49,6 +49,7 @@ def build_pdf(report: dict, current: dict | None) -> io.BytesIO:
         story += [text(f"• {measure}") for measure in item["measures"]]
         story.append(text(f"Evacuation: {item['evacuation']}"))
         story += [text(f"Note: {note}") for note in item["notes"]]
+        story += [text(f"Historical record: {fact}") for fact in item.get("history", [])]
 
     story += [Spacer(1, 14), text(f"Data: {report['data']['source']}."),
               text("Follow official instructions from local disaster-management authorities.")]

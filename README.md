@@ -1,11 +1,12 @@
 # AI Climate Guardian – Smart Disaster Prediction System
 
-A Flask web application that monitors live environmental conditions, estimates the risk of six
-natural hazards with separate machine-learning models, shows them on an interactive map and raises
-early warnings for the places people follow.
+A Flask web application for **Nepal only** that monitors live weather, assesses seven natural
+hazards for any Nepalese location, shows them on a 3D globe and raises early warnings for the places
+people follow.
 
-> **Important:** the model outputs are *ML-generated risk estimates*, not official warnings. Always
-> follow national meteorological and disaster-management authorities.
+> **Important:** the model and rule outputs are *estimates produced by this application*, not
+> official warnings. Always follow the Department of Hydrology and Meteorology and the National
+> Disaster Risk Reduction and Management Authority of Nepal.
 
 ## Quick start (Windows PowerShell)
 
@@ -28,20 +29,44 @@ Open <http://127.0.0.1:5000>. On macOS/Linux use `python3 -m venv .venv` and `.v
 
 The SQLite database is created automatically in `instance/`. There is no default account or
 password: `create-admin` makes the administrator, and anyone else registers as a general user.
-The first risk scan of the monitored cities starts a few seconds after launch.
+The first risk scan of the 21 monitored locations starts a few seconds after launch. The 3D globe
+needs WebGL and an internet connection (CesiumJS from jsDelivr, imagery and terrain from Esri).
 
 ## What is in the dashboard
 
 | Section | What it shows |
 |---|---|
-| Overview | Temperature, active alerts, high-risk regions, climate risk index, map, hazard levels, alerts, advice, trend |
+| Overview | Temperature, active alerts, high-risk locations, climate risk index, monitored locations, 3D Earth, weather, seven hazard levels, alerts, advice, trend |
 | Live Weather | Current conditions, air quality, 7-day forecast |
-| Disaster Predictions | Six hazard cards with score, level, explanation, missing data, safety measures (en/hi/ta/es), PDF report |
-| Risk Map | Model risk markers, USGS earthquakes, fires, GDACS alerts, high-temperature zones, heatmap, click to assess |
+| Disaster Predictions | Seven hazard cards with level, explanation, missing data, local history, safety measures (en/hi/ta/es), PDF report |
+| Risk Map | The globe full size: filter by hazard and risk level; earthquakes, fires, GDACS alerts, high temperature; click to assess a point |
 | Historical Analytics | Monthly, seasonal and yearly climate, hazard-day counts, earthquake frequency, risk distribution |
 | Alerts & Notifications | Active and past alerts, delivery history |
 | Settings | Profile, language, email/SMS opt-in, followed locations, password |
 | Administration | Users, model metrics, retraining, datasets (administrators only) |
+
+## Nepal-only scope
+
+- Every API that takes coordinates checks them against Nepal's outline and rejects anything outside.
+- Search uses an offline gazetteer (7 provinces, 77 districts, municipalities and towns from
+  GeoNames), so no foreign place can be suggested. Kathmandu is the default.
+- "Use my location" picks the nearest supported place, or explains that only Nepal is supported.
+- The outline comes from geoBoundaries. Check that it matches the boundary you are required to show
+  (for example, the Limpiyadhura–Lipulekh–Kalapani area) before publishing the map.
+- A database from the earlier international version is kept, but its non-Nepal locations and alerts
+  are no longer scanned or shown.
+
+## How each hazard is assessed
+
+| Hazard | Method | Basis |
+|---|---|---|
+| Flood | ML | GloFAS discharge of Nepalese rivers (proxy label) |
+| Landslide | ML | NASA Global Landslide Catalog events in Nepal; flat terrain is set to Low (rule) |
+| Extreme heatwave | ML | Heatwave definition applied to ERA5 at Nepalese sites |
+| Forest fire | ML | NASA MODIS fire detections in Nepal |
+| Drought | Rule | Rainfall compared with local normal (no Nepal event labels) |
+| Severe weather / storm | Rule | Wind, gusts, heavy rain, thunderstorm code (no Nepal event labels) |
+| Earthquake | Historical record | USGS catalogue since 1950. **Not a prediction**; never raises an alert by itself |
 
 ## Data: what is observed, forecast, official or estimated
 
@@ -53,6 +78,7 @@ The first risk scan of the monitored cities starts a few seconds after launch.
 | Observed events | Earthquakes, fires | USGS; NASA FIRMS (if key) or NASA EONET |
 | Official alert | Agency warnings | GDACS (UN / European Commission) |
 | ML estimate / Rule estimate | Produced by this application | `app/ai_engine` |
+| Historical record | Past events near the place | USGS, NASA landslide catalogue, NASA MODIS |
 
 Earthquakes are **never predicted**, only reported.
 
@@ -88,8 +114,9 @@ the scan interval. Keys stay on the server; the browser only talks to this appli
 .\.venv\Scripts\python.exe -m ml_pipeline.predict 13.08 80.27
 ```
 
-`collect` is only needed to rebuild the data: the processed datasets and trained models are
-included. It respects the free API rate limits, can take a long time and resumes if interrupted.
+`collect` is only needed to rebuild the data. It respects the free API rate limits, can take a long
+time and resumes if interrupted. `python -m ml_pipeline.gazetteer` rebuilds the place list and
+outlines in `app/data/`.
 
 | Stage | File |
 |---|---|
@@ -114,23 +141,28 @@ time-series model is trained.
 ### Limitations – please read before relying on a number
 
 - **Flood** labels are a proxy (modelled river flow above its 95th percentile), not surveyed
-  flooding. Urban drainage floods are poorly captured.
+  flooding. Flash floods in small catchments and urban drainage floods are poorly captured.
 - **Heatwave** labels come from a definition applied to reanalysis data.
-- **Drought** is learned from US Drought Monitor labels; elsewhere treat it as indicative.
 - **Landslide** and **forest fire** are trained on event / non-event samples in a 1:2 ratio. Their
-  scores rank how event-like the weather is and are *not* real-world probabilities. Reporting is
-  uneven: fire events are mostly from the United States.
-- Forest fire ignores fuel, vegetation and ignition; landslide terrain is only a flat-ground rule.
-- Models are trained on reanalysis but run on forecast data, which adds error. Test scores describe
-  the former; forecast-driven estimates will be worse, especially several days ahead.
-- Hindi, Tamil and Spanish safety texts need review by native speakers. PDF reports are English.
+  scores rank how event-like the weather is and are *not* real-world probabilities. The landslide
+  catalogue is incomplete and ends around 2016.
+- **Drought** and **storm** thresholds are this application's own and have not been validated against
+  Nepalese events.
+- The gridded data is coarse (roughly 9 km or more) for Nepal's steep terrain; conditions in one
+  valley or slope can differ sharply.
+- Forest fire ignores fuel, vegetation and ignition.
+- Models are trained on reanalysis but run on forecast data, which adds error.
+- Hindi, Tamil and Spanish safety texts need review by native speakers. There is no Nepali text yet.
+  PDF reports are English.
 
 ### How the summary numbers are defined
 
 - **Levels:** each model has its own Moderate/High/Critical cut-offs, stored in `metrics.json`.
 - **Climate risk index:** each hazard is placed on 0–1 (Moderate .25, High .50, Critical .75);
   the index is 100 × (0.6 × worst + 0.4 × mean of the worst three).
-- **Alerts:** raised at High or Critical; USGS M5+ within 300 km (24 h); GDACS Orange/Red within 500 km.
+- **Alerts:** raised at High or Critical; USGS M5+ within 300 km (24 h), including just across the
+  border; GDACS Orange/Red events in Nepal within 500 km. Earthquake history is excluded from the
+  climate risk index and the high-risk count.
 
 ## REST API
 
@@ -143,7 +175,9 @@ Sign-in uses a session cookie. Non-GET requests need the header `X-CSRFToken`
 | `POST /api/auth/register`, `/login`, `/logout` | Accounts |
 | `GET /api/weather/current?lat&lon` | Current conditions and air quality |
 | `GET /api/weather/forecast?lat&lon` | 7-day forecast |
-| `GET /api/locations/search?q` | City and district search |
+| `GET /api/locations/search?q` | Search Nepalese places |
+| `GET /api/locations/resolve?lat&lon` | Inside Nepal? Nearest place |
+| `GET /api/locations/boundaries` | Country and province outlines |
 | `POST /api/disasters/predict` `{lat, lon, name?, language?}` | Run all hazard models |
 | `GET /api/disasters/predictions` | Latest stored estimates |
 | `GET /api/disasters/alerts?mine=1&history=1` | Alerts |
@@ -192,5 +226,6 @@ config.py  run.py  requirements.txt
 
 ## Data credits
 
-Open-Meteo (CC BY 4.0; ERA5 and GloFAS from Copernicus), NASA Global Landslide Catalog, NASA EONET
-and FIRMS, NOAA IBTrACS, US Drought Monitor (NDMC, USDA, NOAA), USGS, GDACS, OpenStreetMap.
+Open-Meteo (CC BY 4.0; ERA5 and GloFAS from Copernicus), NASA Global Landslide Catalog, NASA FIRMS,
+MODIS and EONET, USGS, GDACS, GeoNames (CC BY 4.0), geoBoundaries (CC BY 4.0 / CC BY 3.0 IGO), Esri
+World Imagery and World Elevation, CesiumJS.

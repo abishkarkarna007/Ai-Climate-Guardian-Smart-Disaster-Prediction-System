@@ -14,7 +14,7 @@ log = logging.getLogger(__name__)
 
 HAZARDS = {
     "flood": "Flood", "drought": "Drought", "landslide": "Landslide",
-    "cyclone": "Cyclone / severe storm", "heatwave": "Extreme heatwave", "wildfire": "Forest fire",
+    "cyclone": "Severe weather / storm", "heatwave": "Extreme heatwave", "wildfire": "Forest fire",
 }
 
 FEATURE_LABELS = {
@@ -32,8 +32,11 @@ FEATURE_LABELS = {
     "tmin": ("Min temperature", "°C"), "tmax_3d": ("3-day max temperature", "°C"),
     "tmax_anom": ("Temperature anomaly", "°C"), "tmax_anom_3d": ("3-day temperature anomaly", "°C"),
     "tmax_excess": ("Above local heat threshold", "°C"), "month_sin": ("Season", ""),
-    "month_cos": ("Season", ""), "abs_lat": ("Latitude", "°"),
+    "month_cos": ("Season", ""), "abs_lat": ("Latitude", "°"), "gust": ("Wind gusts", "km/h"),
 }
+
+# No event records exist to train these for Nepal, so they are rules by design.
+RULE_ONLY = ("drought", "cyclone")
 
 LANDSLIDE_MIN_RELIEF_M = 30
 
@@ -104,7 +107,8 @@ def assess(frame: pd.DataFrame, today: int, latitude: float, normals: dict | Non
            model_dir: Path, relief: float | None = None) -> list[dict]:
     """Assess every hazard from ``today`` to the end of the forecast."""
     table = build_features(frame, latitude, normals)
-    return [_assess_one(h, table, today, latitude, normals, load_model(model_dir, h), relief)
+    return [_assess_one(h, table, today, latitude, normals,
+                        None if h in RULE_ONLY else load_model(model_dir, h), relief)
             for h in HAZARDS]
 
 
@@ -123,6 +127,8 @@ def _assess_one(hazard, table, today, latitude, normals, bundle, relief) -> dict
         result["model"] = {"algorithm": bundle["algorithm"], "roc_auc": bundle["metrics"]["roc_auc"],
                            "trained_at": bundle["trained_at"], "labels": bundle["label_source"],
                            "predicts": bundle["predicts"], "score_meaning": bundle["score_meaning"]}
+    elif hazard in RULE_ONLY:
+        result["notes"].append("No Nepal event records to learn from: transparent threshold rule (no probability).")
     else:
         result["notes"].append("Trained model unavailable: rule-based fallback in use (no probability).")
 
@@ -186,7 +192,5 @@ def _domain_checks(result, hazard, normals, relief) -> None:
             result["notes"].append("No major river nearby: local drainage flooding is not captured well.")
     if hazard == "drought" and not normals:
         result["notes"].append("No local climatology, so drought cannot be judged reliably.")
-    if hazard == "drought":
-        result["notes"].append("Model learned from US Drought Monitor labels; treat other regions as indicative.")
     if hazard == "wildfire":
         result["notes"].append("Weather conditions only: fuel, vegetation and ignition sources are not modelled.")

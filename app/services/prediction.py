@@ -9,15 +9,19 @@ from app.ai_engine.engine import assess
 from app.ai_engine.recommendations import guidance
 from app.extensions import db
 from app.models import Location, Prediction, iso, utcnow
-from app.services import weather
+from app.services import history, weather
 from app.services.http import UpstreamError
 
 log = logging.getLogger(__name__)
 
 
 def climate_risk_index(results: list[dict]) -> int | None:
-    """0-100: 60 % worst hazard, 40 % mean of the three worst."""
-    values = sorted((r["risk_fraction"] for r in results if r.get("risk_fraction") is not None), reverse=True)
+    """0-100 over weather-driven hazards: 60 % worst, 40 % mean of the three worst.
+
+    Earthquake history is left out: it is not a climate risk and never changes.
+    """
+    values = sorted((r["risk_fraction"] for r in results
+                     if r.get("risk_fraction") is not None and r.get("hazard") != "earthquake"), reverse=True)
     if not values:
         return None
     top = values[:3]
@@ -40,7 +44,11 @@ def predict(location: Location, save: bool = True, language: str = "en") -> dict
 
     results = assess(frame, today, lat, climatology, current_app.config["MODEL_DIR"],
                      weather.local_relief(lat, lon))
+    data_dir = current_app.config["DATA_DIR"]
+    results.append(history.earthquake_assessment(data_dir, lat, lon))
+    records = history.local_records(data_dir, lat, lon)
     for result in results:
+        result.setdefault("history", records.get(result["hazard"], []))
         result.update(guidance(result["hazard"], language))
 
     now = utcnow()
@@ -49,7 +57,7 @@ def predict(location: Location, save: bool = True, language: str = "en") -> dict
         _store(location, results, now, None if pd.isna(tmax) else float(tmax))
     return {"location": location.to_dict(), "generated_at": iso(now),
             "climate_risk_index": climate_risk_index(results), "predictions": results,
-            "data": {"source": "Open-Meteo (weather, soil moisture, GloFAS river flow)",
+            "data": {"source": "Open-Meteo (weather, soil moisture, GloFAS river flow); USGS earthquake catalogue",
                      "fetched_at": meta["fetched_at"], "stale": meta["stale"], "warnings": warnings},
             "disclaimer": "ML-generated risk estimates, not official warnings."}
 
@@ -66,7 +74,7 @@ def _store(location: Location, results: list[dict], now, tmax_today: float | Non
             level=result["level"], method=result["method"],
             target_date=date.fromisoformat(target) if target else None,
             details={"risk_fraction": result.get("risk_fraction"), "factors": result["factors"],
-                     "completeness": result["data_completeness"],
+                     "completeness": result["data_completeness"], "history": result["history"],
                      "tmax_today": tmax_today}, created_at=now))
     db.session.commit()
 

@@ -120,6 +120,7 @@ def main(hazards: list[str]) -> None:
     if unknown:
         raise SystemExit(f"Unknown hazard(s): {', '.join(unknown)}")
     saved = json.loads(METRICS_PATH.read_text(encoding="utf-8")) if METRICS_PATH.exists() else {}
+    saved = {name: info for name, info in saved.items() if name in BUILDERS}
     for hazard in hazards or list(BUILDERS):
         saved[hazard] = train(hazard)
     METRICS_PATH.write_text(json.dumps(saved, indent=2), encoding="utf-8")

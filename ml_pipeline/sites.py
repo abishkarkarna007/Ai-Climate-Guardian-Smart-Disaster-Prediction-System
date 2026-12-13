@@ -1,42 +1,47 @@
-"""Reference locations used to build the time-series training datasets."""
+"""Nepalese reference locations: what the application scans and what the models learn from.
 
-# key, display name, country, latitude, longitude, extra
-SITES = [
-    # River sites (flood model, GloFAS river discharge)
-    {"key": "patna", "name": "Patna", "country": "India", "lat": 25.61, "lon": 85.14, "river": True},
-    {"key": "guwahati", "name": "Guwahati", "country": "India", "lat": 26.19, "lon": 91.74, "river": True},
-    {"key": "vijayawada", "name": "Vijayawada", "country": "India", "lat": 16.51, "lon": 80.62, "river": True},
-    {"key": "dhaka", "name": "Dhaka", "country": "Bangladesh", "lat": 23.81, "lon": 90.41, "river": True},
-    {"key": "nakhonsawan", "name": "Nakhon Sawan", "country": "Thailand", "lat": 15.70, "lon": 100.12, "river": True},
-    {"key": "cologne", "name": "Cologne", "country": "Germany", "lat": 50.94, "lon": 6.97, "river": True},
-    {"key": "stlouis", "name": "St. Louis", "country": "United States", "lat": 38.63, "lon": -90.19, "river": True},
-    {"key": "sacramento", "name": "Sacramento", "country": "United States", "lat": 38.58, "lon": -121.50, "river": True},
-    # US counties (drought model, US Drought Monitor labels)
-    {"key": "fresno", "name": "Fresno", "country": "United States", "lat": 36.75, "lon": -119.77, "fips": "06019"},
-    {"key": "sanangelo", "name": "San Angelo", "country": "United States", "lat": 31.46, "lon": -100.44, "fips": "48451"},
-    {"key": "phoenix", "name": "Phoenix", "country": "United States", "lat": 33.45, "lon": -112.07, "fips": "04013"},
-    {"key": "fargo", "name": "Fargo", "country": "United States", "lat": 46.88, "lon": -96.79, "fips": "38017"},
-    {"key": "dodgecity", "name": "Dodge City", "country": "United States", "lat": 37.75, "lon": -100.02, "fips": "20057"},
-    {"key": "greeley", "name": "Greeley", "country": "United States", "lat": 40.42, "lon": -104.71, "fips": "08123"},
-    {"key": "roswell", "name": "Roswell", "country": "United States", "lat": 33.39, "lon": -104.52, "fips": "35005"},
-    {"key": "lincoln", "name": "Lincoln", "country": "United States", "lat": 40.81, "lon": -96.68, "fips": "31109"},
-    # Coastal sites (cyclone model, NOAA IBTrACS labels)
-    {"key": "chennai", "name": "Chennai", "country": "India", "lat": 13.08, "lon": 80.27, "coastal": True},
-    {"key": "visakhapatnam", "name": "Visakhapatnam", "country": "India", "lat": 17.69, "lon": 83.22, "coastal": True},
-    {"key": "bhubaneswar", "name": "Bhubaneswar", "country": "India", "lat": 20.30, "lon": 85.82, "coastal": True},
-    {"key": "kolkata", "name": "Kolkata", "country": "India", "lat": 22.57, "lon": 88.36, "coastal": True},
-    {"key": "mumbai", "name": "Mumbai", "country": "India", "lat": 19.08, "lon": 72.88, "coastal": True},
-    {"key": "chittagong", "name": "Chittagong", "country": "Bangladesh", "lat": 22.36, "lon": 91.78, "coastal": True},
-    {"key": "manila", "name": "Manila", "country": "Philippines", "lat": 14.60, "lon": 120.98, "coastal": True},
-    {"key": "miami", "name": "Miami", "country": "United States", "lat": 25.76, "lon": -80.19, "coastal": True},
-    {"key": "neworleans", "name": "New Orleans", "country": "United States", "lat": 29.95, "lon": -90.07, "coastal": True},
-    # Inland heat sites
-    {"key": "delhi", "name": "New Delhi", "country": "India", "lat": 28.61, "lon": 77.21},
-    {"key": "bengaluru", "name": "Bengaluru", "country": "India", "lat": 12.97, "lon": 77.59},
-]
+Coordinates are town centres from GeoNames (district entries use the district
+headquarters). River points are hydrological station reaches on major rivers.
+"""
+
+
+def _site(key, name, lat, lon, **extra):
+    return {"key": key, "name": name, "country": "Nepal", "lat": lat, "lon": lon, **extra}
+
 
 # Locations the running application scans automatically.
-MONITORED_KEYS = [
-    "chennai", "mumbai", "delhi", "bengaluru", "kolkata", "visakhapatnam", "patna", "guwahati",
-    "dhaka", "manila", "miami", "neworleans", "fresno", "phoenix", "cologne", "stlouis",
+MONITORED = [
+    _site("kathmandu", "Kathmandu", 27.7017, 85.3206),
+    _site("pokhara", "Pokhara", 28.2669, 83.9685),
+    _site("chitwan", "Chitwan (Sauraha)", 27.5747, 84.4937, river=True),
+    _site("lalitpur", "Lalitpur", 27.6766, 85.3142),
+    _site("bhaktapur", "Bhaktapur", 27.6728, 85.4278),
+    _site("biratnagar", "Biratnagar", 26.4550, 87.2701),
+    _site("birgunj", "Birgunj", 27.0104, 84.8821),
+    _site("butwal", "Butwal", 27.7006, 83.4484, river=True),
+    _site("bharatpur", "Bharatpur", 27.6769, 84.4359, river=True),
+    _site("hetauda", "Hetauda", 27.4284, 85.0322),
+    _site("dharan", "Dharan", 26.8125, 87.2836),
+    _site("janakpur", "Janakpur", 26.7183, 85.9065),
+    _site("nepalgunj", "Nepalgunj", 28.0500, 81.6167),
+    _site("dhangadhi", "Dhangadhi", 28.7079, 80.5961),
+    _site("lumbini", "Lumbini", 27.4815, 83.2760),
+    _site("mustang", "Mustang (Jomsom)", 28.7804, 83.7230),
+    _site("gorkha", "Gorkha", 28.0000, 84.6333),
+    _site("sindhupalchok", "Sindhupalchok (Chautara)", 27.7748, 85.7107),
+    _site("dolakha", "Dolakha (Charikot)", 27.6667, 86.0333),
+    _site("solukhumbu", "Solukhumbu (Salleri)", 27.5057, 86.5866),
+    _site("birendranagar", "Birendranagar", 28.6019, 81.6339),
 ]
+
+# Extra points on major rivers, used only to train the flood model.
+RIVER_STATIONS = [
+    _site("chatara", "Koshi at Chatara", 26.8667, 87.1667, river=True),
+    _site("chisapani", "Karnali at Chisapani", 28.6400, 81.2800, river=True),
+    _site("devghat", "Narayani at Devghat", 27.7400, 84.4300, river=True),
+    _site("karmaiya", "Bagmati at Karmaiya", 27.1300, 85.4800, river=True),
+    _site("kusum", "West Rapti at Kusum", 28.0100, 82.1200, river=True),
+    _site("mahendranagar", "Mahakali near Mahendranagar", 28.9600, 80.1500, river=True),
+]
+
+SITES = MONITORED + RIVER_STATIONS

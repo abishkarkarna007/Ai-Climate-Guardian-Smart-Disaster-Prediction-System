@@ -71,7 +71,7 @@ def flood() -> Dataset:
         label = _future_any(high.where(frame["discharge"].notna()).fillna(0), 1, 3)
         parts.append(features.assign(label=label, group=site["key"]))
     return _finish("flood", parts,
-                   label_source="GloFAS river discharge (proxy label, not surveyed flood damage)",
+                   label_source="GloFAS discharge of Nepalese rivers (proxy label, not surveyed flood damage)",
                    predicts="River flow above the site's 95th percentile within the next 3 days",
                    score_meaning=CALIBRATED)
 
@@ -84,32 +84,6 @@ def heatwave() -> Dataset:
     return _finish("heatwave", parts,
                    label_source="Definition applied to ERA5: 3+ days at or above max(monthly p95, 30 °C)",
                    predicts="A heatwave day within the next 3 days", score_meaning=CALIBRATED)
-
-
-def cyclone() -> Dataset:
-    storms = pd.read_csv(PROCESSED / "storm_days.csv", parse_dates=["date"])
-    parts = []
-    for site, frame, _, features in _site_tables():
-        if not site.get("coastal"):
-            continue
-        hit = frame["date"].isin(storms.loc[storms["site"] == site["key"], "date"])
-        parts.append(features.assign(label=_future_any(hit, 0, 1), group=site["key"]))
-    return _finish("cyclone", parts, label_source="NOAA IBTrACS best tracks",
-                   predicts="Tropical storm (34 kt or more) within 250 km today or tomorrow",
-                   score_meaning=CALIBRATED)
-
-
-def drought() -> Dataset:
-    labels = pd.read_csv(PROCESSED / "drought_labels.csv", parse_dates=["date"])
-    parts = []
-    for site, _, _, features in _site_tables():
-        if not site.get("fips"):
-            continue
-        weekly = features.merge(labels[labels["site"] == site["key"]][["date", "d2_area"]], on="date")
-        parts.append(weekly.assign(label=(weekly["d2_area"] >= 50).astype(float), group=site["key"]))
-    return _finish("drought", parts, label_source="US Drought Monitor weekly county statistics",
-                   predicts="Severe drought (D2 or worse) over at least half of the county",
-                   score_meaning=CALIBRATED)
 
 
 def _events(hazard: str, label_source: str, predicts: str) -> Dataset:
@@ -129,14 +103,14 @@ def _events(hazard: str, label_source: str, predicts: str) -> Dataset:
 
 
 def landslide() -> Dataset:
-    return _events("landslide", "NASA Global Landslide Catalog (rainfall-triggered, 2008-2016)",
-                   "Weather resembling that before reported rainfall-triggered landslides")
+    return _events("landslide", "NASA Global Landslide Catalog, Nepal (rainfall-triggered, 2007-2016)",
+                   "Weather resembling that before reported rainfall-triggered landslides in Nepal")
 
 
 def wildfire() -> Dataset:
-    return _events("wildfire", "NASA EONET wildfire events (2018-2024, mostly United States)",
-                   "Weather resembling that on days large wildfires were reported")
+    return _events("wildfire", "NASA FIRMS MODIS detections in Nepal (2017-2024, 3+ per cell per day)",
+                   "Weather resembling that on days of clustered satellite fire detections in Nepal")
 
 
-BUILDERS = {"flood": flood, "drought": drought, "landslide": landslide, "cyclone": cyclone,
-            "heatwave": heatwave, "wildfire": wildfire}
+# Drought and severe storm have no Nepal event labels, so they use transparent rules.
+BUILDERS = {"flood": flood, "landslide": landslide, "heatwave": heatwave, "wildfire": wildfire}

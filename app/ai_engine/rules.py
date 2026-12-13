@@ -5,8 +5,9 @@ Used (1) as a clearly labelled fallback when a trained model is unavailable and
 criterion. Rules give a level, never a probability.
 
 Rainfall bands follow the India Meteorological Department 24 h classes (heavy
-64.5 mm, very heavy 115.6 mm, extremely heavy 204.5 mm); wind bands follow IMD
-cyclonic storm classes (62, 89 and 118 km/h).
+64.5 mm, very heavy 115.6 mm, extremely heavy 204.5 mm), also a common
+reference in neighbouring Nepal. The storm thresholds are this application's own,
+chosen for a landlocked, mountainous country; they are not an official scale.
 """
 import math
 
@@ -15,7 +16,7 @@ CORE_INPUTS = {
     "flood": ["rain_1d", "rain_3d"],
     "drought": ["rain90_ratio", "soil_30d"],
     "landslide": ["rain_1d", "rain_3d"],
-    "cyclone": ["pressure", "wind"],
+    "cyclone": ["wind", "rain_1d"],
     "heatwave": ["tmax"],
     "wildfire": ["tmax", "rh", "wind"],
 }
@@ -35,8 +36,11 @@ def rule_level(hazard: str, row: dict) -> str | None:
     elif hazard == "drought":
         ratio = row["rain90_ratio"]
         index = 3 if ratio < 0.25 else 2 if ratio < 0.5 else 1 if ratio < 0.75 else 0
-    elif hazard == "cyclone":
-        index = _band(row["wind"], (62, 89, 118))
+    elif hazard == "cyclone":  # severe weather: wind, gusts, cloudburst rain, thunderstorms
+        code, gust = row.get("wcode"), row.get("gust")
+        thunder = 0 if _missing(code) else 2 if code >= 96 else 1 if code >= 95 else 0
+        index = max(_band(row["wind"], (40, 62, 89)), _band(row["rain_1d"], (35.5, 64.5, 115.6)),
+                    0 if _missing(gust) else _band(gust, (50, 70, 90)), thunder)
     elif hazard == "heatwave":
         excess = row.get("tmax_excess")
         if _missing(excess):

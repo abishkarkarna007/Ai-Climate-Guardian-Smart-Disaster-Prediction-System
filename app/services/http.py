@@ -2,6 +2,7 @@
 import hashlib
 import json
 import logging
+import time
 from datetime import timedelta
 from urllib.parse import urlsplit
 
@@ -16,6 +17,8 @@ _session = requests.Session()
 _session.headers["User-Agent"] = "climate-monitor-client/1.0"
 
 SECRET_PARAMS = {"appid"}
+RETRY_AFTER = 120  # seconds a failed request is not repeated
+_failed: dict[str, tuple[float, str]] = {}
 
 
 class UpstreamError(RuntimeError):
@@ -49,6 +52,10 @@ def fetch_json(url: str, params: dict | None = None, ttl: int = 600, timeout: in
     if cached and utcnow() - cached.fetched_at < timedelta(seconds=ttl):
         return cached.payload, {"fetched_at": iso(cached.fetched_at), "stale": False}
 
+    when, reason = _failed.get(key, (0.0, ""))
+    if time.monotonic() - when < RETRY_AFTER:
+        return _fallback(cached, reason)
+
     try:
         response = _session.get(url, params=params, timeout=timeout)
         response.raise_for_status()
@@ -58,12 +65,19 @@ def fetch_json(url: str, params: dict | None = None, ttl: int = 600, timeout: in
         status = getattr(getattr(exc, "response", None), "status_code", None)
         reason = f"{host} {'HTTP ' + str(status) if status else exc.__class__.__name__}"
         log.warning("Request failed: %s", reason)
-        if cached:
-            return cached.payload, {"fetched_at": iso(cached.fetched_at), "stale": True}
-        raise UpstreamError(reason) from None
+        _failed[key] = (time.monotonic(), reason)
+        return _fallback(cached, reason)
 
+    _failed.pop(key, None)
     cache_put(key, payload)
     return payload, {"fetched_at": iso(utcnow()), "stale": False}
+
+
+def _fallback(cached: CachedData | None, reason: str):
+    """The last good copy, marked stale, or an error when there is none."""
+    if cached:
+        return cached.payload, {"fetched_at": iso(cached.fetched_at), "stale": True}
+    raise UpstreamError(reason)
 
 
 def fetch_text(url: str, timeout: int = 25) -> str:

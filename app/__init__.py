@@ -95,11 +95,14 @@ def _register_handlers(app: Flask) -> None:
         response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
         response.headers["Content-Security-Policy"] = (
             "default-src 'self'; "
-            "script-src 'self' https://cdn.jsdelivr.net; "
+            "script-src 'self' https://cdn.jsdelivr.net 'wasm-unsafe-eval'; "
+            "worker-src 'self' blob: https://cdn.jsdelivr.net; "
             "style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; "
             "font-src 'self' https://cdn.jsdelivr.net; "
-            "img-src 'self' data: https://cdn.jsdelivr.net https://tile.openstreetmap.org; "
-            "connect-src 'self'; frame-ancestors 'none'"
+            # Globe imagery and terrain tiles come from Esri.
+            "img-src 'self' data: blob: https://cdn.jsdelivr.net https://services.arcgisonline.com; "
+            "connect-src 'self' data: blob: https://cdn.jsdelivr.net https://services.arcgisonline.com "
+            "https://elevation3d.arcgis.com; frame-ancestors 'none'"
         )
         if request.path.startswith("/api/"):
             response.headers["Cache-Control"] = "no-store"

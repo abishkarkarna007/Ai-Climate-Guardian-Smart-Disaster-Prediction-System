@@ -104,6 +104,8 @@ def build_features(frame: pd.DataFrame, latitude: float, normals: dict | None = 
     out = pd.DataFrame({"date": data["date"]})
     for column in ("tmax", "tmin", "precip", "rh", "wind", "pressure", "soil"):
         out[column] = data[column]
+    for column in ("gust", "wcode"):  # severe-weather rule inputs, when the source gives them
+        out[column] = data[column] if column in data else np.nan
 
     rain = data["precip"]
     out["rain_1d"] = rain

@@ -1,0 +1,84 @@
+{
+  "landslide": {
+    "algorithm": "Logistic Regression",
+    "cv_roc_auc": {
+      "Logistic Regression": 0.883,
+      "Decision Tree": 0.856,
+      "Random Forest": 0.872,
+      "Gradient Boosting": 0.883
+    },
+    "train_rows": 276,
+    "label_source": "NASA Global Landslide Catalog, Nepal (rainfall-triggered, 2007-2016)",
+    "predicts": "Weather resembling that before reported rainfall-triggered landslides in Nepal",
+    "split": "Grouped split: 25 % of event locations held out",
+    "score_meaning": "Relative similarity to weather that preceded real events (trained on a 1:2 event/non-event sample). It is NOT the real-world probability of an event.",
+    "test": {
+      "accuracy": 0.778,
+      "precision": 0.614,
+      "recall": 0.9,
+      "f1": 0.73,
+      "roc_auc": 0.901,
+      "pr_auc": 0.778,
+      "confusion_matrix": [
+        [
+          43,
+          17
+        ],
+        [
+          3,
+          27
+        ]
+      ],
+      "threshold": 0.257,
+      "test_rows": 90,
+      "test_positive_rate": 0.3333
+    },
+    "levels": {
+      "moderate": 0.4667,
+      "high": 0.6,
+      "critical": 0.84
+    },
+    "trained_at": "2026-12-13T08:43:10+00:00"
+  },
+  "wildfire": {
+    "algorithm": "Logistic Regression",
+    "cv_roc_auc": {
+      "Logistic Regression": 0.909,
+      "Decision Tree": 0.883,
+      "Random Forest": 0.905,
+      "Gradient Boosting": 0.888
+    },
+    "train_rows": 495,
+    "label_source": "NASA FIRMS MODIS detections in Nepal (2017-2024, 3+ per cell per day)",
+    "predicts": "Weather resembling that on days of clustered satellite fire detections in Nepal",
+    "split": "Grouped split: 25 % of event locations held out",
+    "score_meaning": "Relative similarity to weather that preceded real events (trained on a 1:2 event/non-event sample). It is NOT the real-world probability of an event.",
+    "test": {
+      "accuracy": 0.848,
+      "precision": 0.742,
+      "recall": 0.836,
+      "f1": 0.786,
+      "roc_auc": 0.895,
+      "pr_auc": 0.706,
+      "confusion_matrix": [
+        [
+          94,
+          16
+        ],
+        [
+          9,
+          46
+        ]
+      ],
+      "threshold": 0.411,
+      "test_rows": 165,
+      "test_positive_rate": 0.3333
+    },
+    "levels": {
+      "moderate": 0.4667,
+      "high": 0.6,
+      "critical": 0.84
+    },
+    "trained_at": "2026-12-13T08:43:14+00:00"
+  }
+}
