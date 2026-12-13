@@ -8,7 +8,7 @@
   <nav class="sidebar" id="sidebar" aria-label="Main">
     <div class="brand">
       <span class="logo"><i class="bi bi-globe-asia-australia"></i></span>
-      <span>Climate Guardian<small>Nepal disaster intelligence</small></span>
+      <span>Climate Guardian<small>Disaster intelligence</small></span>
     </div>
     <a href="#overview" data-view="overview"><i class="bi bi-grid-1x2"></i>Overview</a>
     <a href="#weather" data-view="weather"><i class="bi bi-cloud-sun"></i>Live Weather</a>
@@ -18,7 +18,7 @@
     <a href="#alerts" data-view="alerts"><i class="bi bi-bell"></i>Alerts &amp; Notifications</a>
     <a href="#settings" data-view="settings"><i class="bi bi-sliders"></i>Settings</a>
     {% if current_user.is_admin %}<a href="#admin" data-view="admin"><i class="bi bi-shield-lock"></i>Administration</a>{% endif %}
-    <div class="sidebar-foot">ML estimates are not official warnings. In an emergency follow Nepal's authorities.</div>
+    <div class="sidebar-foot">ML estimates are not official warnings. In an emergency follow your local authorities.</div>
   </nav>
 
   <div class="content">
@@ -36,8 +36,8 @@
       <div class="location-picker">
         <div class="search-box">
           <i class="bi bi-search"></i>
-          <input id="location-search" placeholder="Search Nepal: city, district, municipality…" autocomplete="off"
-                 role="combobox" aria-expanded="false" aria-controls="search-results" aria-label="Search locations in Nepal">
+          <input id="location-search" placeholder="Search any city or place…" autocomplete="off"
+                 role="combobox" aria-expanded="false" aria-controls="search-results" aria-label="Search locations">
           <button type="button" id="use-gps" title="Use my location" aria-label="Use my location"><i class="bi bi-crosshair"></i></button>
         </div>
         <div id="search-results" class="dropdown-panel search-results" role="listbox" hidden></div>
@@ -82,7 +82,7 @@
       <section data-section="overview">
         <div class="stat-grid">
           <div class="glass stat accent-cyan"><i class="bi bi-thermometer-half"></i><div class="label">Current temperature</div><div class="value" id="stat-temp">–</div><div class="note" id="stat-temp-note"></div></div>
-          <div class="glass stat accent-rose"><i class="bi bi-broadcast-pin"></i><div class="label">Active disaster alerts</div><div class="value" id="stat-alerts">–</div><div class="note">Across Nepal's tracked locations</div></div>
+          <div class="glass stat accent-rose"><i class="bi bi-broadcast-pin"></i><div class="label">Active disaster alerts</div><div class="value" id="stat-alerts">–</div><div class="note">Across tracked locations</div></div>
           <div class="glass stat accent-orange"><i class="bi bi-exclamation-triangle"></i><div class="label">High-risk locations</div><div class="value" id="stat-regions">–</div><div class="note" id="stat-regions-note">High or Critical on a weather hazard</div></div>
           <div class="glass stat accent-purple"><i class="bi bi-activity"></i><div class="label">Climate risk index</div><div class="value" id="stat-index">–</div><div class="meter thin"><span id="stat-index-bar"></span></div><div class="note">0–100, selected location</div></div>
           <div class="glass stat accent-teal"><i class="bi bi-geo-alt"></i><div class="label">Monitored locations</div><div class="value" id="stat-monitored">–</div><div class="note" id="stat-monitored-note">Scanned automatically</div></div>
@@ -129,7 +129,7 @@
         <div class="row g-3 mt-0">
           <div class="col-xl-6"><div class="glass h-100"><div class="card-head"><h2>Recent alerts</h2><a href="#alerts" class="small">All alerts</a></div><div id="overview-alerts" class="card-body">Loading…</div></div></div>
           <div class="col-xl-6"><div class="glass h-100"><div class="card-head"><h2>Safety recommendations</h2><span class="tag">Based on current risk</span></div><div id="overview-advice" class="card-body">Loading…</div></div></div>
-          <div class="col-12"><div class="glass"><div class="card-head"><h2>Historical climate trend</h2><span class="tag">Historical · yearly mean temperature, °C</span></div><div class="card-body chart-box"><canvas id="overview-trend"></canvas></div></div></div>
+          <div class="col-12"><div class="glass"><div class="card-head"><h2>Historical climate trend</h2><span class="tag">Historical · yearly mean temperature, °C</span></div><div class="card-body chart-box"><canvas id="overview-trend"></canvas></div><div class="muted small px-3 pb-3" id="overview-trend-note" hidden></div></div></div>
         </div>
       </section>
 
@@ -156,18 +156,18 @@
         <div id="prediction-warnings"></div>
         <div id="prediction-cards" class="row g-3"></div>
         <div class="glass mt-3">
-          <div class="card-head"><h2>Daily hazard score (forecast period)</h2>
+          <div class="card-head"><h2>Daily hazard outlook (forecast period)</h2>
             <select id="daily-hazard" class="form-select form-select-sm w-auto" aria-label="Hazard"></select></div>
           <div class="card-body chart-box"><canvas id="daily-chart"></canvas></div>
         </div>
-        <p class="muted small mt-3">ML and rule estimates are produced by this application and are not official warnings. Follow the Department of Hydrology and Meteorology and the National Disaster Risk Reduction and Management Authority of Nepal.</p>
+        <p class="muted small mt-3">ML and rule estimates are produced by this application and are not official warnings. Follow your national weather service and disaster authority (in Nepal: the Department of Hydrology and Meteorology and the NDRRMA).</p>
       </section>
 
       <!-- Map -->
       <section data-section="map" hidden>
         <div class="glass">
           <div class="card-head flex-wrap gap-2">
-            <h2>Nepal risk map</h2>
+            <h2>Risk map</h2>
             <div class="d-flex flex-wrap gap-2">
               <label class="chip"><input type="checkbox" class="layer" value="earthquakes" checked><i class="dot quake"></i>Earthquakes (observed)</label>
               <label class="chip"><input type="checkbox" class="layer" value="wildfires" checked><i class="dot fire"></i>Fires (observed)</label>
@@ -178,6 +178,20 @@
           </div>
           <div id="globe-slot-map" class="globe-slot-map"></div>
           <div class="card-body"><p class="muted small mb-0" id="map-status">Loading layers…</p></div>
+        </div>
+        <div class="glass mt-3">
+          <div class="card-head flex-wrap gap-2"><h2><i class="bi bi-signpost-split"></i> Impact zone and way out</h2>
+            <div class="d-flex gap-2">
+              <select id="plan-hazard" class="form-select form-select-sm w-auto" aria-label="Disaster type to plan for">
+                <option value="flood">Flood</option><option value="wildfire">Forest fire</option>
+                <option value="landslide">Landslide</option><option value="cyclone">Severe weather / storm</option>
+                <option value="earthquake">Earthquake</option><option value="heatwave">Extreme heatwave</option>
+                <option value="drought">Drought</option>
+              </select>
+              <button type="button" class="btn btn-sm btn-teal" id="plan-show">Show on map</button>
+            </div>
+          </div>
+          <div class="card-body" id="plan-result"><span class="muted">Choose a disaster type to see its zone, direction and a way out from the selected place.</span></div>
         </div>
       </section>
 

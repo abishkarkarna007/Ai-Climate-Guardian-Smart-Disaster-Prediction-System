@@ -45,3 +45,17 @@ RIVER_STATIONS = [
 ]
 
 SITES = MONITORED + RIVER_STATIONS
+
+# Cities outside Nepal that are also scanned. Kept short on purpose: every
+# location counts against the weather provider's free daily limit. Not training
+# data, so the Nepal-trained models are not applied to them.
+WORLD = [
+    _site("delhi", "Delhi", 28.6139, 77.2090, country="India"),
+    _site("dhaka", "Dhaka", 23.8103, 90.4125, country="Bangladesh"),
+    _site("beijing", "Beijing", 39.9042, 116.4074, country="China"),
+    _site("tokyo", "Tokyo", 35.6762, 139.6503, country="Japan"),
+    _site("london", "London", 51.5074, -0.1278, country="United Kingdom"),
+    _site("newyork", "New York", 40.7128, -74.0060, country="United States"),
+    _site("nairobi", "Nairobi", -1.2921, 36.8219, country="Kenya"),
+    _site("sydney", "Sydney", -33.8688, 151.2093, country="Australia"),
+]

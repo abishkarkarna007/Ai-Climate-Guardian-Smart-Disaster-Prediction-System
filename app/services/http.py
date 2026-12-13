@@ -16,9 +16,11 @@ log = logging.getLogger(__name__)
 _session = requests.Session()
 _session.headers["User-Agent"] = "climate-monitor-client/1.0"
 
-SECRET_PARAMS = {"appid"}
+SECRET_PARAMS = {"appid", "key"}
 RETRY_AFTER = 120  # seconds a failed request is not repeated
 _failed: dict[str, tuple[float, str]] = {}
+# Hosts that answered "too many requests": host -> (do not call before, message).
+_limited: dict[str, tuple[float, str]] = {}
 
 
 class UpstreamError(RuntimeError):
@@ -52,6 +54,10 @@ def fetch_json(url: str, params: dict | None = None, ttl: int = 600, timeout: in
     if cached and utcnow() - cached.fetched_at < timedelta(seconds=ttl):
         return cached.payload, {"fetched_at": iso(cached.fetched_at), "stale": False}
 
+    until, reason = _limited.get(host, (0.0, ""))
+    if time.monotonic() < until:
+        return _fallback(cached, reason)
+
     when, reason = _failed.get(key, (0.0, ""))
     if time.monotonic() - when < RETRY_AFTER:
         return _fallback(cached, reason)
@@ -63,6 +69,8 @@ def fetch_json(url: str, params: dict | None = None, ttl: int = 600, timeout: in
     except (requests.RequestException, ValueError) as exc:
         # Never log the exception text: it can contain the full URL with API keys.
         status = getattr(getattr(exc, "response", None), "status_code", None)
+        if status == 429:
+            return _fallback(cached, _pause_host(host, exc.response))
         reason = f"{host} {'HTTP ' + str(status) if status else exc.__class__.__name__}"
         log.warning("Request failed: %s", reason)
         _failed[key] = (time.monotonic(), reason)
@@ -71,6 +79,25 @@ def fetch_json(url: str, params: dict | None = None, ttl: int = 600, timeout: in
     _failed.pop(key, None)
     cache_put(key, payload)
     return payload, {"fetched_at": iso(utcnow()), "stale": False}
+
+
+def _pause_host(host: str, response) -> str:
+    """Stop calling a host that refused us for being too busy, and say so once."""
+    try:
+        detail = str(response.json().get("reason", ""))
+    except (ValueError, AttributeError):
+        detail = ""
+    if "Daily" in detail:  # check again hourly; it clears when the provider's day rolls over
+        seconds, limit = 3600, "daily request limit reached, try again tomorrow"
+    elif "Hourly" in detail:
+        seconds, limit = 600, "hourly request limit reached, try again within the hour"
+    else:
+        seconds, limit = 70, "too many requests, try again in a minute"
+    message = f"{host}: {limit}"
+    _limited[host] = (time.monotonic() + seconds, message)
+    log.warning("%s. Using saved data where available; not asking again for %d min.",
+                message, max(1, seconds // 60))
+    return message
 
 
 def _fallback(cached: CachedData | None, reason: str):

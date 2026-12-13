@@ -6,11 +6,10 @@ const DEFAULT_LOCATION = JSON.parse($("app").dataset.defaultLocation);
 const state = { location: DEFAULT_LOCATION, report: null, history: null, weather: null, mapData: null };
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
-const pick = (l) => ({ name: l.name, latitude: l.latitude, longitude: l.longitude });
+const pick = (l) => ({ name: l.name, country: l.country ?? "", latitude: l.latitude, longitude: l.longitude });
 
 try {
   const saved = JSON.parse(localStorage.getItem("cg.location"));
-  // Only a shape check here; init() asks the server whether it is really in Nepal.
   if (saved && typeof saved.name === "string" && Number.isFinite(saved.latitude) && Number.isFinite(saved.longitude)) state.location = saved;
 } catch { /* ignore a corrupt value */ }
 
@@ -115,10 +114,16 @@ function hazardCard(p) {
 function drawDaily() {
   const item = state.report?.predictions.find((p) => p.hazard === $("daily-hazard").value);
   if (!item) return;
+  // Rule hazards have no score: plot their level instead of a row of invisible zeros.
+  const scored = item.daily.some((d) => d.score !== null);
+  const names = ["", "Low", "Moderate", "High", "Critical"];
   Charts.draw("daily-chart", "bar", item.daily.map((d) => d.date.slice(5)),
-    [{ ...Charts.bar("Model score", item.daily.map((d) => d.score ?? 0)), backgroundColor: item.daily.map((d) => Charts.LEVEL[d.level]) }],
-    { scales: { y: { min: 0, max: 1 }, x: { grid: { display: false } } },
-      plugins: { tooltip: { callbacks: { label: (c) => `${item.daily[c.dataIndex].level}: ${item.daily[c.dataIndex].score ?? "rule only"}` } } } });
+    [{ ...Charts.bar(scored ? "Model score" : "Risk level", item.daily.map((d) => (scored ? d.score : names.indexOf(d.level)))),
+      backgroundColor: item.daily.map((d) => Charts.LEVEL[d.level]) }],
+    { scales: { y: scored ? { min: 0, max: 1 } : { min: 0, max: 4, ticks: { stepSize: 1, callback: (v) => names[v] } },
+      x: { grid: { display: false } } },
+      plugins: { legend: { display: false }, tooltip: { callbacks: { label: (c) => { const d = item.daily[c.dataIndex];
+        return `${d.level}: ${d.score ?? "rule estimate, no score"}`; } } } } });
 }
 
 function renderReport(report) {
@@ -131,7 +136,7 @@ function renderReport(report) {
 
   const select = $("daily-hazard");
   const previous = select.value;
-  select.innerHTML = report.predictions.map((p) => `<option value="${esc(p.hazard)}">${esc(p.label)}</option>`).join("");
+  select.innerHTML = report.predictions.filter((p) => p.daily.length).map((p) => `<option value="${esc(p.hazard)}">${esc(p.label)}</option>`).join("");
   if (previous) select.value = previous;
   drawDaily();
 
@@ -167,6 +172,10 @@ async function loadPrediction() {
   } catch (error) {
     if (requested !== query()) return;
     fail("prediction-cards", error); fail("overview-risks", error); fail("overview-advice", error);
+    // Nothing from the previously selected place may stay on screen.
+    state.report = null;
+    $("prediction-meta").textContent = ""; $("prediction-warnings").innerHTML = "";
+    Charts.draw("daily-chart", "bar", [], []);
     $("stat-index").textContent = "–"; $("stat-index-bar").style.width = "0";
   } finally { $("run-prediction").disabled = false; }
 }
@@ -209,7 +218,7 @@ async function loadNotifications() {
       ${n.sms_status ? ` · SMS ${esc(n.sms_status.replace("_", " "))}` : ""}</span></div>`).join("");
     $("notification-list").innerHTML = history || '<span class="muted">Follow a location to receive notifications.</span>';
     $("notify-list").innerHTML = (history ? `<div class="muted small mb-1">For places you follow</div>${history}` : "")
-      + (active.length ? `<div class="muted small mb-1">Active alerts in Nepal</div>` + active.slice(0, 6).map((a) =>
+      + (active.length ? `<div class="muted small mb-1">Active alerts</div>` + active.slice(0, 6).map((a) =>
         `<div class="small mb-2">${badge(a.severity)} ${esc(a.title)}</div>`).join("") : "")
       || '<span class="muted small">No notifications or active alerts.</span>';
   } catch (error) { fail("notification-list", error); fail("notify-list", error); }
@@ -240,6 +249,40 @@ function renderQuickLocations(risk) {
     class="${r.location.name === state.location.name ? "active" : ""}">${esc(r.location.name)}</button>`).join("");
 }
 
+/* ---------- Impact zone and way out ---------- */
+function clearPlan() {
+  Globe.showPlan(null);
+  $("plan-result").innerHTML = '<span class="muted">Choose a disaster type to see its zone, direction and a way out from the selected place.</span>';
+}
+
+async function showPlan() {
+  const requested = query();
+  const hazard = $("plan-hazard").value;
+  $("plan-result").textContent = "Working out the zone and route…";
+  try {
+    const p = await api(`/api/disasters/evacuation?${requested}&hazard=${hazard}`);
+    if (requested !== query() || hazard !== $("plan-hazard").value) return;
+    const level = state.report?.predictions.find((x) => x.hazard === hazard)?.level;
+    const d = p.destination;
+    const r = p.route;
+    const rows = [
+      level ? `<div class="mb-2">Current estimate here: ${badge(level)} ${["High", "Critical"].includes(level) ? ""
+        : '<span class="muted">No evacuation is indicated now; this is a preview.</span>'}</div>` : "",
+      `<div><strong>Affected radius:</strong> ${p.radius_km ? `${esc(p.radius_km)} km` : "not applicable"}
+        <span class="muted small">${esc(p.radius_note)}</span></div>`,
+      `<div><strong>Direction of movement:</strong> ${p.movement
+        ? `towards the ${esc(p.movement.compass)}, pushed by a ${esc(p.movement.wind_kmh)} km/h wind <span class="muted small">(current wind, ${esc(p.movement.source)})</span>`
+        : '<span class="muted">no direction can be given for this</span>'}</div>`,
+      d ? `<div><strong>Suggested place to go:</strong> ${esc(d.name)} <span class="muted">(${esc(d.reason)})</span></div>
+        <div><strong>${r.kind === "road" ? "Road route" : "Straight line only, not a road"}:</strong> ${esc(r.distance_km)} km${r.minutes === null ? "" : `, about ${esc(r.minutes)} minutes by vehicle`}</div>` : "",
+      p.advice ? `<div class="mt-1">${esc(p.advice)}</div>` : "",
+      `<div class="small text-warning mt-2"><i class="bi bi-exclamation-triangle"></i> ${esc(p.warning)}</div>`,
+    ];
+    $("plan-result").innerHTML = rows.join("");
+    Globe.showPlan(p);
+  } catch (error) { if (requested === query()) fail("plan-result", error); }
+}
+
 /* ---------- Analytics ---------- */
 async function loadHistory() {
   const years = $("years").value;
@@ -247,6 +290,7 @@ async function loadHistory() {
   if (state.history === key) return;
   state.history = key;  // claim it, so parallel callers do not repeat the request
   $("analytics-meta").textContent = "Loading historical archive…";
+  $("overview-trend-note").hidden = true;
   try {
     const h = await api(`/api/analytics/historical?${key}`);
     if (state.history !== key) return;
@@ -271,6 +315,10 @@ async function loadHistory() {
     if (state.history !== key) return;
     state.history = null;
     $("analytics-meta").textContent = error.message;
+    // Do not leave the previous place's trend (or a blank card) on the overview.
+    Charts.draw("overview-trend", "line", [], []);
+    $("overview-trend-note").textContent = error.message;
+    $("overview-trend-note").hidden = false;
   }
 }
 
@@ -315,6 +363,7 @@ function selectLocation(location, go) {
   $("location-search").value = "";
   $("globe-detail").hidden = true;
   showLocation();
+  clearPlan();
   if (state.mapData) renderQuickLocations(state.mapData.risk);
   refreshLocation();
   Globe.view("selected");
@@ -323,8 +372,9 @@ function selectLocation(location, go) {
 
 function showLocation() {
   const l = state.location;
-  $("location-name").textContent = `${l.name}, Nepal`;
-  $("location-coords").textContent = `${l.latitude.toFixed(3)}° N, ${l.longitude.toFixed(3)}° E`;
+  $("location-name").textContent = l.country ? `${l.name}, ${l.country}` : l.name;
+  $("location-coords").textContent = `${Math.abs(l.latitude).toFixed(3)}° ${l.latitude < 0 ? "S" : "N"}, `
+    + `${Math.abs(l.longitude).toFixed(3)}° ${l.longitude < 0 ? "W" : "E"}`;
   $("download-report").href = `/api/disasters/report?${query()}`;
   Globe.setSelected(l);
 }
@@ -356,7 +406,7 @@ function route() {
   if (view === "admin" && window.loadAdmin) window.loadAdmin();
 }
 
-/* ---------- Search (Nepal only) ---------- */
+/* ---------- Search ---------- */
 let searchTimer;
 let highlighted = -1;
 
@@ -386,13 +436,14 @@ $("location-search").addEventListener("input", (event) => {
         button.type = "button";
         button.role = "option";
         button.className = "panel-item";
-        const area = [item.district && `${item.district} district`, item.province && `${item.province} Province`]
+        const area = [item.district && `${item.district} district`,
+          item.province && (item.district ? `${item.province} Province` : item.province), item.country]
           .filter(Boolean).join(" · ");
         button.innerHTML = `<i class="bi bi-geo-alt"></i><span>${esc(item.name)}<small>${esc(item.type)} · ${esc(area)}</small></span>`;
         button.addEventListener("click", () => selectLocation(item));
         $("search-results").append(button);
       }
-      if (!found.length) $("search-results").innerHTML = '<div class="panel-empty">No matching place in Nepal. Only Nepalese locations are supported.</div>';
+      if (!found.length) $("search-results").innerHTML = '<div class="panel-empty">No matching place.</div>';
       openSearch();
     } catch (error) { toast(error.message, "warning"); }
   }, 250);
@@ -416,9 +467,9 @@ $("use-gps").addEventListener("click", () => {
   navigator.geolocation.getCurrentPosition(async (position) => {
     try {
       const found = await api(`/api/locations/resolve?lat=${position.coords.latitude.toFixed(4)}&lon=${position.coords.longitude.toFixed(4)}`);
-      if (!found.inside_nepal) { toast(`${found.message} Keeping ${state.location.name}.`, "warning"); return; }
       selectLocation(found.nearest);
-      toast(`Nearest supported location: ${found.nearest.name} (${found.distance_km} km away).`, "success");
+      toast(found.inside_nepal ? `Nearest town: ${found.nearest.name} (${found.distance_km} km away).`
+        : "Using your position.", "success");
     } catch (error) { toast(error.message, "warning"); }
   }, () => toast("Location access was not granted.", "warning"));
 });
@@ -489,6 +540,8 @@ $("run-prediction").addEventListener("click", loadPrediction);
 $("language").addEventListener("change", loadPrediction);
 $("daily-hazard").addEventListener("change", drawDaily);
 $("years").addEventListener("change", loadHistory);
+$("plan-show").addEventListener("click", showPlan);
+$("plan-hazard").addEventListener("change", clearPlan);
 $("alerts-mine").addEventListener("change", loadAlerts);
 $("alerts-history").addEventListener("change", loadAlerts);
 $("mark-read").addEventListener("click", async () => {
@@ -518,11 +571,6 @@ async function init() {
     assess: (location) => selectLocation(location, "predictions"),
     error: (text) => toast(text, "warning"),
   });
-  try {  // a remembered location must still be inside Nepal
-    const l = state.location;
-    const found = await api(`/api/locations/resolve?lat=${l.latitude}&lon=${l.longitude}`);
-    if (!found.inside_nepal) state.location = DEFAULT_LOCATION;
-  } catch { state.location = DEFAULT_LOCATION; }
   showLocation();
   route();
   loadCurrent(); loadForecast(); loadPrediction();

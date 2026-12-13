@@ -12,7 +12,8 @@ const Globe = (() => {
   const TERRAIN = "https://elevation3d.arcgis.com/arcgis/rest/services/WorldElevation3D/Terrain3D/ImageServer";
   const NEPAL_VIEW = { lon: 84.1, lat: 25.15, height: 560000, pitch: -58 };
   // Named even from far out; the rest appear when zoomed in, so labels do not pile up.
-  const MAJOR = ["Kathmandu", "Pokhara", "Biratnagar", "Nepalgunj", "Dhangadhi", "Mustang (Jomsom)"];
+  const MAJOR = ["Kathmandu", "Pokhara", "Biratnagar", "Nepalgunj", "Dhangadhi", "Mustang (Jomsom)",
+    "Delhi", "Dhaka", "Beijing", "Tokyo", "London", "New York", "Nairobi", "Sydney"];
   const $id = (id) => document.getElementById(id);
   const calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
@@ -22,6 +23,7 @@ const Globe = (() => {
   let handlers = {};
   let markers = [];
   let selectedEntity = null;
+  let planShapes = [];
   let spinning = null;
 
   const color = (css, alpha = 1) => Cesium.Color.fromCssColorString(css).withAlpha(alpha);
@@ -253,6 +255,48 @@ const Globe = (() => {
     widget.scene.requestRender();
   }
 
+  /* ---------- impact zone, direction and route ---------- */
+  function showPlan(plan) {
+    if (!widget) return;
+    planShapes.forEach((shape) => widget.entities.remove(shape));
+    planShapes = [];
+    widget.scene.requestRender();
+    if (!plan) return;
+    const draw = (options) => planShapes.push(widget.entities.add(options));
+    const [lon, lat] = plan.centre;
+    const radius = plan.radius_km || 0;
+    const away = (degreesFromNorth, km) => {
+      const angle = Cesium.Math.toRadians(degreesFromNorth);
+      return [lon + km * Math.sin(angle) / (111.32 * Math.cos(Cesium.Math.toRadians(lat))),
+        lat + km * Math.cos(angle) / 111.32];
+    };
+    const line = (points, width, material) => draw({ polyline: {
+      positions: Cesium.Cartesian3.fromDegreesArray(points.flat()), width, material, clampToGround: true } });
+    if (radius) {
+      line(Array.from({ length: 73 }, (_, i) => away(i * 5, radius)), 3, color("#ef4444"));
+    }
+    if (plan.movement) {
+      line([[lon, lat], away(plan.movement.towards, Math.max(radius, 3) * 1.4)], 16,
+        new Cesium.PolylineArrowMaterialProperty(color("#f5802a")));
+    }
+    if (plan.route) {
+      line(plan.route.path, 6, plan.route.kind === "road" ? color("#2eb872")
+        : new Cesium.PolylineDashMaterialProperty({ color: color("#2eb872") }));
+      const to = plan.destination;
+      draw({ position: degrees(to.longitude, to.latitude),
+        point: { pixelSize: 14, color: color("#2eb872"), outlineColor: Cesium.Color.WHITE, outlineWidth: 2,
+          heightReference: onGround(), disableDepthTestDistance: 1500000 },
+        label: { text: `Go to: ${to.name}`, font: "600 13px Inter, sans-serif", showBackground: true,
+          backgroundColor: color("#0a0a0a", 0.85), pixelOffset: new Cesium.Cartesian2(0, -28),
+          heightReference: onGround(), disableDepthTestDistance: 1500000 } });
+    }
+    // Frame everything that was drawn, looking straight down.
+    const reach = Math.max(radius * 1.5, plan.destination?.straight_km ?? 0, 5);
+    stopSpin();
+    widget.camera.flyTo({ destination: degrees(lon, lat, reach * 3800), duration: calm ? 0 : 1.5,
+      orientation: { heading: 0, pitch: Cesium.Math.toRadians(-90), roll: 0 } });
+  }
+
   /* ---------- detail panel ---------- */
   function panel(html) {
     const box = $id("globe-detail");
@@ -272,14 +316,14 @@ const Globe = (() => {
     }).join("");
     const facts = Object.values(item.hazards).flatMap((h) => h.history || []).map((t) => `<li>${esc(t)}</li>`).join("");
     const box = panel(`<h3>${esc(item.location.name)}</h3>
-      <div class="muted small">${esc(item.district)} district · ${esc(item.province)} Province<br>
+      <div class="muted small">${item.district ? `${esc(item.district)} district · ${esc(item.province)} Province` : esc(item.location.country)}<br>
       ${item.generated_at ? `Assessed ${new Date(item.generated_at).toLocaleString()} · climate risk ${esc(item.climate_risk_index ?? "–")}/100`
         : "Awaiting the first scan: no assessment yet."}</div>
       <table>${rows}</table>
       ${facts ? `<div class="small fw-semibold">Historical record</div><ul class="small">${facts}</ul>` : ""}
       <button type="button" class="btn btn-sm btn-teal w-100 open">Open in dashboard</button>`);
     box.querySelector(".open").addEventListener("click", () => handlers.select?.({
-      name: item.location.name, latitude: item.location.latitude, longitude: item.location.longitude,
+      name: item.location.name, country: item.location.country, latitude: item.location.latitude, longitude: item.location.longitude,
     }));
   }
 
@@ -311,12 +355,12 @@ const Globe = (() => {
     const lon = +Cesium.Math.toDegrees(where.longitude).toFixed(4);
     try {
       const found = await api(`/api/locations/resolve?lat=${lat}&lon=${lon}`);
-      if (!found.inside_nepal) return panel(`<h3>Outside Nepal</h3><p class="small">${esc(found.message)}</p>`);
-      const box = panel(`<h3>${esc(found.nearest.name)}</h3><div class="muted small">${esc(found.distance_km)} km from the clicked point
-        (${lat}, ${lon})<br>${esc(found.nearest.district)} district · ${esc(found.nearest.province)} Province</div>
+      const box = panel(`<h3>${esc(found.nearest.name)}</h3><div class="muted small">${found.inside_nepal ? `${esc(found.distance_km)} km from the clicked point
+        (${lat}, ${lon})<br>${esc(found.nearest.district)} district · ${esc(found.nearest.province)} Province` : "Clicked point"}</div>
         <button type="button" class="btn btn-sm btn-teal w-100 mt-2 open">Assess this point</button>`);
       box.querySelector(".open").addEventListener("click", () => handlers.assess?.({
-        name: found.distance_km < 3 ? found.nearest.name : `Near ${found.nearest.name}`, latitude: lat, longitude: lon,
+        name: found.distance_km < 3 ? found.nearest.name : `Near ${found.nearest.name}`,
+        country: found.nearest.country, latitude: lat, longitude: lon,
       }));
     } catch (error) { handlers.error?.(error.message); }
   }
@@ -357,12 +401,12 @@ const Globe = (() => {
       if (layer.unavailable) notes.push(`${label}: data unavailable`);
       else {
         const count = key === "official" ? layer.events.filter((e) => e.level !== "Green").length : layer.events.length;
-        notes.push(`${label}: ${count} in Nepal from ${layer.source}${layer.stale ? " (cached, source unreachable)" : ""}`);
+        notes.push(`${label}: ${count} worldwide from ${layer.source}${layer.stale ? " (cached, source unreachable)" : ""}`);
       }
     }
     const waiting = data.risk.filter((r) => !r.generated_at).length;
     if (waiting) notes.push(`${waiting} locations still awaiting their first scan`);
-    $id("map-status").textContent = `Click a marker for details, or anywhere in Nepal to assess that point. ${notes.join(" · ")}`;
+    $id("map-status").textContent = `Click a marker for details, or anywhere on the globe to assess that point. ${notes.join(" · ")} · Outside Nepal only the larger events are drawn (earthquakes M4.5+, up to 100 per layer).`;
   }
 
   async function load() {
@@ -380,5 +424,5 @@ const Globe = (() => {
     setTimeout(() => widget?.resize(), 50);
   }
 
-  return { init, load, mount, view, setSelected, setWeather };
+  return { init, load, mount, view, setSelected, setWeather, showPlan };
 })();

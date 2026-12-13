@@ -1,50 +1,46 @@
-"""Location records. Only places inside Nepal are stored, scanned or shown."""
+"""Location records."""
 from app.extensions import db
-from app.models import Alert, Location
+from app.models import Location
 from app.services import geo
-from ml_pipeline.sites import MONITORED
+from ml_pipeline.sites import MONITORED, WORLD
 
 
 def seed_monitored_locations() -> None:
-    """Make the monitored list match MONITORED and retire anything outside Nepal.
-
-    Rows from an earlier, international installation are kept in the database
-    but are no longer scanned, listed or alerted on.
-    """
-    wanted = {(round(s["lat"], 4), round(s["lon"], 4)) for s in MONITORED}
+    """Make the monitored list match the configured sites."""
+    sites = MONITORED + WORLD
+    wanted = {(round(s["lat"], 4), round(s["lon"], 4)) for s in sites}
     changed = False
-    for location in Location.query.all():
-        if location.monitored and (location.latitude, location.longitude) not in wanted:
+    for location in Location.query.filter(Location.monitored.is_(True)):
+        if (location.latitude, location.longitude) not in wanted:
             location.monitored, changed = False, True
-        if not is_supported(location):
-            for alert in Alert.query.filter_by(location_id=location.id, active=True):
-                alert.active, changed = False, True
-    for site in MONITORED:
-        location = get_or_create(site["lat"], site["lon"], site["name"])
+    for site in sites:
+        location = get_or_create(site["lat"], site["lon"], site["name"], site["country"])
         if not location.monitored:
             location.monitored, changed = True, True
     if changed:
         db.session.commit()
 
 
-def is_supported(location: Location) -> bool:
-    return geo.in_nepal(location.latitude, location.longitude)
-
-
 def tracked(*criteria) -> list[Location]:
-    """Locations inside Nepal matching the given filters."""
-    return [l for l in Location.query.filter(*criteria).order_by(Location.name) if is_supported(l)]
+    """Locations matching the given filters, by name."""
+    return Location.query.filter(*criteria).order_by(Location.name).all()
 
 
 def monitored() -> list[Location]:
     return tracked(Location.monitored.is_(True))
 
 
-def get_or_create(latitude: float, longitude: float, name: str) -> Location:
+def country_for(latitude: float, longitude: float) -> str:
+    """Known only for Nepal; elsewhere the caller supplies it, if it can."""
+    return "Nepal" if geo.in_nepal(latitude, longitude) else ""
+
+
+def get_or_create(latitude: float, longitude: float, name: str, country: str | None = None) -> Location:
     latitude, longitude = round(latitude, 4), round(longitude, 4)
     location = Location.query.filter_by(latitude=latitude, longitude=longitude).first()
     if location is None:
-        location = Location(name=name, country="Nepal", latitude=latitude, longitude=longitude)
+        location = Location(name=name, latitude=latitude, longitude=longitude,
+                            country=country_for(latitude, longitude) if country is None else country)
         db.session.add(location)
         db.session.commit()
     return location

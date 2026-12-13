@@ -61,5 +61,5 @@ def test_pdf_report(user_client):
 
 def test_dashboard_renders(user_client, admin_client):
     page = user_client.get("/").get_data(as_text=True)
-    assert "Nepal risk map" in page and "Administration" not in page
+    assert "Risk map" in page and "Administration" not in page
     assert "Administration" in admin_client.get("/").get_data(as_text=True)

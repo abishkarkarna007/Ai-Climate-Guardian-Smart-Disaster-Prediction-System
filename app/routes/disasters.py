@@ -2,11 +2,12 @@
 from flask import Blueprint, request, send_file
 from flask_login import current_user, login_required
 
+from app.ai_engine.engine import HAZARDS
 from app.ai_engine.recommendations import LANGUAGES, guidance
 from app.ai_engine.rules import LEVELS
 from app.extensions import db, limiter
 from app.models import Alert, Location, Subscription, iso
-from app.services import geo, hazards, locations, weather
+from app.services import evacuation, geo, hazards, locations, weather
 from app.services.alerts import run_scan
 from app.services.http import UpstreamError
 from app.services.prediction import climate_risk_index, latest, predict
@@ -27,7 +28,7 @@ def _location(source) -> Location:
     lat, lon = coordinates(source)
     name = clean_text(source.get("name"), "name", 120, required=False) or geo.describe(lat, lon)
     return Location.query.filter_by(latitude=lat, longitude=lon).first() \
-        or Location(name=name, country="Nepal", latitude=lat, longitude=lon, monitored=False)
+        or Location(name=name, country=locations.country_for(lat, lon), latitude=lat, longitude=lon, monitored=False)
 
 
 @bp.post("/predict")
@@ -69,8 +70,7 @@ def alerts():
     if request.args.get("mine") == "1":
         mine = db.session.query(Subscription.location_id).filter(Subscription.user_id == current_user.id)
         query = query.filter(Alert.location_id.in_(mine))
-    items = [a for a in query.order_by(Alert.created_at.desc()).limit(200)
-             if a.location and locations.is_supported(a.location)]
+    items = [a for a in query.order_by(Alert.created_at.desc()).limit(200) if a.location]
     items.sort(key=lambda a: (a.active, LEVELS.index(a.severity), a.updated_at), reverse=True)
     result = [a.to_dict() for a in items]
     for item in result:
@@ -78,15 +78,28 @@ def alerts():
     return ok(result)
 
 
+@bp.get("/evacuation")
+@login_required
+@limiter.limit("20 per minute")
+def evacuation_plan():
+    """Indicative impact zone, wind-driven direction and a way out."""
+    lat, lon = coordinates(request.args)
+    hazard = request.args.get("hazard", "")
+    if hazard not in HAZARDS and hazard != "earthquake":
+        return error("Unknown hazard.", 400)
+    return ok(evacuation.plan(lat, lon, hazard))
+
+
 @bp.get("/map")
 @login_required
 def map_layers():
-    """Every layer of the Nepal risk map. A failed feed is reported, never invented."""
+    """Every layer of the risk map. A failed feed is reported, never invented."""
     risk = []
     for location in locations.monitored():
         items = latest(location.id)  # empty until the first scan reaches this place
         temps = [p.details.get("tmax_today") for p in items if p.details.get("tmax_today") is not None]
-        place, _ = geo.nearest(location.latitude, location.longitude)
+        place = geo.nearest(location.latitude, location.longitude)[0] \
+            if geo.in_nepal(location.latitude, location.longitude) else {"district": "", "province": ""}
         risk.append({
             "location": location.to_dict(), "district": place["district"], "province": place["province"],
             "generated_at": iso(items[0].created_at) if items else None,
@@ -101,7 +114,7 @@ def map_layers():
     for name, loader in (("earthquakes", hazards.earthquakes), ("wildfires", hazards.wildfires),
                          ("official", hazards.official_alerts)):
         try:
-            layers[name] = hazards.nepal_events(loader())
+            layers[name] = hazards.for_map(name, loader())
         except (UpstreamError, KeyError, ValueError):
             layers[name] = {"events": [], "unavailable": True}
     return ok(layers)

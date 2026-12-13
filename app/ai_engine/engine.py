@@ -39,6 +39,7 @@ FEATURE_LABELS = {
 RULE_ONLY = ("drought", "cyclone")
 
 LANDSLIDE_MIN_RELIEF_M = 30
+FIRE_MIN_TMAX_C = 15
 
 
 @lru_cache(maxsize=16)
@@ -104,12 +105,18 @@ def explain(bundle: dict, row: pd.DataFrame, score: float) -> list[dict]:
 
 
 def assess(frame: pd.DataFrame, today: int, latitude: float, normals: dict | None,
-           model_dir: Path, relief: float | None = None) -> list[dict]:
+           model_dir: Path, relief: float | None = None, rules_only: str | None = None) -> list[dict]:
     """Assess every hazard from ``today`` to the end of the forecast."""
     table = build_features(frame, latitude, normals)
-    return [_assess_one(h, table, today, latitude, normals,
-                        None if h in RULE_ONLY else load_model(model_dir, h), relief)
-            for h in HAZARDS]
+    results = [_assess_one(h, table, today, latitude, normals,
+                           None if h in RULE_ONLY or rules_only else load_model(model_dir, h), relief)
+               for h in HAZARDS]
+    if rules_only:
+        for result in results:
+            result["notes"] = [f"{rules_only}, so a transparent threshold rule is used here "
+                               "(no probability)."] + [
+                n for n in result["notes"] if not n.startswith(("No Nepal event", "Trained model unavailable"))]
+    return results
 
 
 def _assess_one(hazard, table, today, latitude, normals, bundle, relief) -> dict:
@@ -146,12 +153,16 @@ def _assess_one(hazard, table, today, latitude, normals, bundle, relief) -> dict
         else:
             level = by_rule
         rule_raised = False
+        capped = hazard == "wildfire" and values["tmax"] < FIRE_MIN_TMAX_C \
+            and LEVELS.index(level) > LEVELS.index("Moderate")
+        if capped:
+            level = "Moderate"
         # A forecast that meets a published warning criterion outranks the model.
         if bundle and hazard in ("cyclone", "heatwave", "flood") and by_rule in ("High", "Critical") \
                 and LEVELS.index(by_rule) > LEVELS.index(level):
             level, rule_raised = by_rule, True
         scored.append({"position": position, "row": row, "score": score, "level": level,
-                       "rule_raised": rule_raised,
+                       "rule_raised": rule_raised, "capped": capped,
                        "date": values["date"].date().isoformat()})
 
     if not scored:
@@ -169,9 +180,14 @@ def _assess_one(hazard, table, today, latitude, normals, bundle, relief) -> dict
     if scored[0]["date"] != peak["date"]:
         result["notes"].append("Peak is based on forecast weather; uncertainty grows with lead time.")
 
+    if peak["capped"]:
+        result["notes"].append(f"Too cold for a high fire level (below {FIRE_MIN_TMAX_C} °C), "
+                               "so it is limited to Moderate (rule).")
+    before = result["level"]
     _domain_checks(result, hazard, normals, relief)
+    overridden = peak["rule_raised"] or peak["capped"] or result["level"] != before
     result["risk_fraction"] = risk_fraction(
-        None if peak["rule_raised"] else result["score"], result["level"],
+        None if overridden else result["score"], result["level"],
         bundle["levels"] if bundle else None)
     return result
 

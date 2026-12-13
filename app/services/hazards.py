@@ -16,18 +16,30 @@ USGS_FEED = "https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/2.5_week.
 USGS_COUNT = "https://earthquake.usgs.gov/fdsnws/event/1/count"
 GDACS_URL = "https://www.gdacs.org/gdacsapi/api/events/geteventlist/EVENTS4APP"
 EONET_URL = "https://eonet.gsfc.nasa.gov/api/v3/events"
-FIRMS_URL = "https://firms.modaps.eosdis.nasa.gov/api/area/csv/{key}/VIIRS_SNPP_NRT/80,26,88.3,30.5/1"
+FIRMS_URL = "https://firms.modaps.eosdis.nasa.gov/api/area/csv/{key}/VIIRS_SNPP_NRT/world/1"
 
 GDACS_TYPES = {"EQ": "earthquake", "TC": "cyclone", "FL": "flood", "DR": "drought",
                "WF": "wildfire", "VO": "volcano"}
 
 
 distance_km = geo.distance_km
+# Globe markers outside Nepal (each is clamped to the terrain, which is costly to draw).
+MAP_MIN_MAGNITUDE, MAP_MAX_EVENTS = 4.5, 100
 
 
-def nepal_events(layer: dict) -> dict:
-    """The layer reduced to events whose position is inside Nepal."""
-    return dict(layer, events=[e for e in layer["events"] if geo.in_nepal(e["latitude"], e["longitude"])])
+def for_map(name: str, layer: dict) -> dict:
+    """Fewer markers so the globe stays responsive: everything in Nepal, the notable ones elsewhere.
+
+    Alerting uses the full feeds; only the drawing is thinned.
+    """
+    if name == "official":  # minor (green) alerts are never drawn
+        return dict(layer, events=[e for e in layer["events"] if e["level"] != "Green"])
+    home, away = [], []
+    for event in layer["events"]:
+        (home if geo.in_nepal(event["latitude"], event["longitude"]) else away).append(event)
+    if name == "earthquakes":
+        away = [e for e in away if (e["magnitude"] or 0) >= MAP_MIN_MAGNITUDE]
+    return dict(layer, events=home + away[:MAP_MAX_EVENTS])
 
 
 def earthquakes() -> dict:
@@ -99,7 +111,7 @@ def wildfires() -> dict:
 
 
 def _firms(key: str) -> dict:
-    cache_key = "firms:nepal"
+    cache_key = "firms:world"
     cached = cache_get(cache_key)
     if not cached or (utcnow() - cached.fetched_at).total_seconds() > 3600:
         rows = list(csv.DictReader(io.StringIO(fetch_text(FIRMS_URL.format(key=key), timeout=60))))

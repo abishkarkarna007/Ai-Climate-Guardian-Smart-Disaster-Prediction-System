@@ -179,7 +179,7 @@ def wildfire_events(detections: pd.DataFrame) -> pd.DataFrame:
 
 def collect_earthquakes() -> None:
     """USGS M4+ since 1950. The box includes the border region that shakes Nepal."""
-    text = fetch(USGS_QUERY, {"format": "csv", "starttime": "1950-01-01", "endtime": END,
+    text = fetch(USGS_QUERY, {"format": "csv", "starttime": "1950-01-01", "endtime": str(date.today()),
                               "minmagnitude": 4, "minlatitude": 25.8, "maxlatitude": 31.0,
                               "minlongitude": 79.5, "maxlongitude": 88.8, "orderby": "time-asc"})
     table = pd.read_csv(pd.io.common.StringIO(text))

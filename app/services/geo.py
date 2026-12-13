@@ -1,7 +1,7 @@
-"""Nepal geography: the geofence and the offline gazetteer.
+"""Nepal geography (outline and offline gazetteer) and place lookup.
 
-Every coordinate the application accepts is checked here, so no part of it can
-be pointed at a place outside Nepal. Data is built by ``ml_pipeline/gazetteer.py``.
+The outline decides where the Nepal-trained models and records apply. Nepal data
+is built by ``ml_pipeline/gazetteer.py``; other countries are searched online.
 """
 import difflib
 import json
@@ -10,9 +10,11 @@ import re
 from functools import lru_cache
 from pathlib import Path
 
+from app.services.http import UpstreamError, fetch_json
+
+WORLD_SEARCH_URL = "https://geocoding-api.open-meteo.com/v1/search"
 DATA = Path(__file__).resolve().parent.parent / "data"
 
-OUTSIDE_MESSAGE = "Climate Guardian currently supports Nepal only. This location is outside Nepal."
 # Order in which equally good name matches are listed.
 TYPE_RANK = {"city": 0, "district": 1, "province": 2, "municipality": 3, "town": 4}
 
@@ -115,6 +117,27 @@ def search(query: str, limit: int = 10) -> list[dict]:
     return [public(item[4]) for item in scored[:limit]]
 
 
+def world_search(query: str, limit: int = 8) -> list[dict]:
+    """Places outside Nepal (GeoNames data through Open-Meteo); empty if unreachable."""
+    try:
+        data, _ = fetch_json(WORLD_SEARCH_URL, {"name": query, "count": limit, "language": "en"},
+                             ttl=86400 * 30, timeout=10)
+    except UpstreamError:
+        return []
+    return [{"name": r["name"], "type": "place", "district": "", "province": r.get("admin1", ""),
+             "country": r.get("country", ""), "latitude": r["latitude"], "longitude": r["longitude"],
+             "elevation": r.get("elevation"), "terrain": ""}
+            for r in data.get("results", []) if r.get("country_code") != "NP"]
+
+
+def search_all(query: str, limit: int = 10) -> list[dict]:
+    """Nepal first, but an exact name abroad beats a partial match at home."""
+    found = search(query, limit) + world_search(query)
+    wanted = _key(query)
+    found.sort(key=lambda p: _key(p["name"]) != wanted)  # stable
+    return found[:limit]
+
+
 def nearest(latitude: float, longitude: float) -> tuple[dict, float]:
     """Closest supported city, municipality or town, and its distance in km."""
     candidates = (p for p in places() if p["type"] in ("city", "municipality", "town"))
@@ -123,5 +146,7 @@ def nearest(latitude: float, longitude: float) -> tuple[dict, float]:
 
 
 def describe(latitude: float, longitude: float) -> str:
+    if not in_nepal(latitude, longitude):
+        return f"{latitude:.2f}, {longitude:.2f}"
     place, away = nearest(latitude, longitude)
     return place["name"] if away < 3 else f"Near {place['name']}"

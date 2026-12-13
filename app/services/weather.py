@@ -1,7 +1,9 @@
 """Current conditions, forecasts and the daily series used by the models.
 
-Providers: OpenWeatherMap (current conditions and air quality, when a key is
-configured) and Open-Meteo (everything else, and the fallback).
+Providers: Google Weather (current conditions and forecast, when a key is
+configured), OpenWeatherMap (current conditions, likewise) and Open-Meteo
+(everything else, including the model inputs, and the fallback). When
+Open-Meteo refuses or is down, MET Norway supplies weather and forecasts.
 """
 import json
 import logging
@@ -13,8 +15,10 @@ import pandas as pd
 from flask import current_app
 
 from app.ai_engine.features import DAILY_VARIABLES, compute_normals, daily_frame
+from app.services import metno
 from app.services.http import UpstreamError, cache_get, cache_put, fetch_json
-from app.models import utcnow
+from app.models import iso, utcnow
+from config import BASE_DIR
 from ml_pipeline.sites import SITES
 
 log = logging.getLogger(__name__)
@@ -25,8 +29,11 @@ FLOOD_URL = "https://flood-api.open-meteo.com/v1/flood"
 AIR_URL = "https://air-quality-api.open-meteo.com/v1/air-quality"
 ELEVATION_URL = "https://api.open-meteo.com/v1/elevation"
 OWM_URL = "https://api.openweathermap.org/data/2.5/"
+GOOGLE_URL = "https://weather.googleapis.com/v1/"
 
 HISTORY_DAYS, FORECAST_DAYS = 92, 7
+# Climatology saved with the app by ``python -m ml_pipeline.build_normals``.
+NEPAL_NORMALS = BASE_DIR / "app" / "data" / "normals_nepal.json"
 NORMAL_START, NORMAL_END = "2017-01-01", "2021-12-31"
 
 WMO_CODES = {
@@ -40,18 +47,65 @@ WMO_CODES = {
 
 
 def current_weather(lat: float, lon: float) -> dict:
-    key = current_app.config["OPENWEATHER_API_KEY"]
+    google, owm = (current_app.config[k] for k in ("GOOGLE_WEATHER_API_KEY", "OPENWEATHER_API_KEY"))
     result = None
-    if key:
-        try:
-            result = _openweather_current(lat, lon, key)
-        except (UpstreamError, KeyError, IndexError):
-            log.warning("OpenWeatherMap unavailable; falling back to Open-Meteo")
+    for name, key, loader in (("Google Weather", google, _google_current),
+                              ("OpenWeatherMap", owm, _openweather_current)):
+        if key and result is None:
+            try:
+                result = loader(lat, lon, key)
+            except (UpstreamError, KeyError, IndexError, TypeError):
+                log.warning("%s unavailable; falling back", name)
     if result is None:
-        result = _openmeteo_current(lat, lon)
-        result["fallback"] = bool(key)
+        try:
+            result = _openmeteo_current(lat, lon)
+            result["fallback"] = bool(google or owm)
+        except UpstreamError:
+            result = metno.current(lat, lon)
+            result["fallback"] = True
     result["air_quality"] = air_quality(lat, lon)
     return result
+
+
+def _google(path: str, lat: float, lon: float, key: str, ttl: int, **extra):
+    return fetch_json(GOOGLE_URL + path, {"key": key, "location.latitude": lat,
+                                          "location.longitude": lon, **extra}, ttl=ttl)
+
+
+def _google_current(lat: float, lon: float, key: str) -> dict:
+    now, meta = _google("currentConditions:lookup", lat, lon, key, 600)
+    return {
+        "temperature": now["temperature"]["degrees"],
+        "feels_like": now.get("feelsLikeTemperature", {}).get("degrees"),
+        "humidity": now["relativeHumidity"],
+        "rainfall": now.get("precipitation", {}).get("qpf", {}).get("quantity", 0.0),
+        "wind_speed": now["wind"]["speed"]["value"],
+        "wind_gusts": now["wind"].get("gust", {}).get("value"),
+        "wind_direction": now["wind"].get("direction", {}).get("degrees"),
+        "pressure": now["airPressure"]["meanSeaLevelMillibars"],
+        "conditions": now["weatherCondition"]["description"]["text"], "weather_code": None,
+        "observed_at": now["currentTime"], "source": "Google Weather",
+        "data_kind": "current conditions", "fallback": False, **meta,
+    }
+
+
+def _google_forecast(lat: float, lon: float, key: str) -> dict:
+    data, meta = _google("forecast/days:lookup", lat, lon, key, 1800,
+                         days=FORECAST_DAYS, pageSize=FORECAST_DAYS)
+    days = []
+    for item in data["forecastDays"]:
+        when = item["displayDate"]
+        halves = [item.get(k, {}) for k in ("daytimeForecast", "nighttimeForecast")]
+        rain = [h.get("precipitation", {}) for h in halves]
+        days.append({
+            "date": date(when["year"], when["month"], when["day"]).isoformat(),
+            "conditions": halves[0].get("weatherCondition", {}).get("description", {}).get("text", "Unknown"),
+            "temp_max": item["maxTemperature"]["degrees"], "temp_min": item["minTemperature"]["degrees"],
+            "rainfall": round(sum(r.get("qpf", {}).get("quantity", 0) for r in rain), 1),
+            "rain_probability": max(r.get("probability", {}).get("percent", 0) for r in rain),
+            "wind_max": max(h.get("wind", {}).get("speed", {}).get("value", 0) for h in halves),
+        })
+    return {"days": days, "source": "Google Weather", "data_kind": "forecast", **meta}
 
 
 def _openweather_current(lat: float, lon: float, key: str) -> dict:
@@ -62,6 +116,7 @@ def _openweather_current(lat: float, lon: float, key: str) -> dict:
         "temperature": data["main"]["temp"], "feels_like": data["main"].get("feels_like"),
         "humidity": data["main"]["humidity"], "rainfall": data.get("rain", {}).get("1h", 0.0),
         "wind_speed": round(data["wind"]["speed"] * 3.6, 1), "pressure": data["main"]["pressure"],
+        "wind_direction": data["wind"].get("deg"),
         "conditions": data["weather"][0]["description"].capitalize(), "observed_at": observed,
         "weather_code": None, "wind_gusts": None,
         "source": "OpenWeatherMap", "data_kind": "observed", "fallback": False, **meta,
@@ -72,13 +127,14 @@ def _openmeteo_current(lat: float, lon: float) -> dict:
     data, meta = fetch_json(FORECAST_URL, {
         "latitude": lat, "longitude": lon, "timezone": "auto",
         "current": "temperature_2m,apparent_temperature,relative_humidity_2m,precipitation,"
-                   "wind_speed_10m,wind_gusts_10m,pressure_msl,weather_code",
+                   "wind_speed_10m,wind_direction_10m,wind_gusts_10m,pressure_msl,weather_code",
     }, ttl=600)
     now = data["current"]
     return {
         "temperature": now["temperature_2m"], "feels_like": now["apparent_temperature"],
         "humidity": now["relative_humidity_2m"], "rainfall": now["precipitation"],
         "wind_speed": now["wind_speed_10m"], "pressure": now["pressure_msl"],
+        "wind_direction": now.get("wind_direction_10m"),
         "conditions": WMO_CODES.get(now["weather_code"], "Unknown"),
         "weather_code": now["weather_code"], "wind_gusts": now.get("wind_gusts_10m"),
         "observed_at": now["time"], "timezone": data.get("timezone"),
@@ -100,11 +156,20 @@ def air_quality(lat: float, lon: float) -> dict | None:
 
 
 def forecast(lat: float, lon: float) -> dict:
-    data, meta = fetch_json(FORECAST_URL, {
-        "latitude": lat, "longitude": lon, "timezone": "auto", "forecast_days": FORECAST_DAYS,
-        "daily": "weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,"
-                 "precipitation_probability_max,wind_speed_10m_max",
-    }, ttl=1800)
+    key = current_app.config["GOOGLE_WEATHER_API_KEY"]
+    if key:
+        try:
+            return _google_forecast(lat, lon, key)
+        except (UpstreamError, KeyError, TypeError, ValueError):
+            log.warning("Google Weather forecast unavailable; falling back to Open-Meteo")
+    try:
+        data, meta = fetch_json(FORECAST_URL, {
+            "latitude": lat, "longitude": lon, "timezone": "auto", "forecast_days": FORECAST_DAYS,
+            "daily": "weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,"
+                     "precipitation_probability_max,wind_speed_10m_max",
+        }, ttl=1800)
+    except UpstreamError:
+        return metno.forecast(lat, lon, FORECAST_DAYS)
     daily = data["daily"]
     days = [{"date": day, "conditions": WMO_CODES.get(daily["weather_code"][i], "Unknown"),
              "temp_max": daily["temperature_2m_max"][i], "temp_min": daily["temperature_2m_min"][i],
@@ -115,12 +180,21 @@ def forecast(lat: float, lon: float) -> dict:
 
 
 def daily_series(lat: float, lon: float) -> tuple[pd.DataFrame, int, dict]:
-    """Past ~3 months plus 7-day forecast; returns (frame, index of today, meta)."""
-    data, meta = fetch_json(FORECAST_URL, {
-        "latitude": lat, "longitude": lon, "timezone": "auto", "past_days": HISTORY_DAYS,
-        "forecast_days": FORECAST_DAYS,
-        "daily": ",".join([*DAILY_VARIABLES, "weather_code", "wind_gusts_10m_max"]),
-    }, ttl=1800)
+    """Past ~3 months plus 7-day forecast; returns (frame, index of today, meta).
+
+    From the backup source there are no past days, so the frame starts today and
+    ``meta["provider"]`` names it.
+    """
+    try:
+        data, meta = fetch_json(FORECAST_URL, {
+            "latitude": lat, "longitude": lon, "timezone": "auto", "past_days": HISTORY_DAYS,
+            "forecast_days": FORECAST_DAYS,
+            "daily": ",".join([*DAILY_VARIABLES, "weather_code", "wind_gusts_10m_max"]),
+        }, ttl=3600 * 3)  # the heaviest routine request; daily values change slowly
+    except UpstreamError:
+        frame, meta = metno.daily(lat, lon, FORECAST_DAYS)
+        meta["provider"] = metno.SOURCE
+        return frame.drop(columns="symbol"), 0, meta
     frame = daily_frame(data["daily"])
     # Used by the severe-weather rule only; not model features.
     for source, column in (("weather_code", "wcode"), ("wind_gusts_10m_max", "gust")):
@@ -137,7 +211,7 @@ def _nearby_site(lat: float, lon: float) -> str | None:
     return None
 
 
-@lru_cache(maxsize=1)
+@lru_cache(maxsize=2)
 def _shipped_normals(path: str) -> dict:
     with open(path, encoding="utf-8") as handle:
         return json.load(handle)
@@ -183,6 +257,11 @@ def normals(lat: float, lon: float) -> dict | None:
         if shipped:
             return shipped
 
+    if NEPAL_NORMALS.exists():
+        saved = _shipped_normals(str(NEPAL_NORMALS)).get(f"{lat:.2f},{lon:.2f}")
+        if saved:
+            return saved
+
     key = f"normals:{lat:.2f},{lon:.2f}"
     cached = cache_get(key)
     if cached and utcnow() - cached.fetched_at < timedelta(days=180):
@@ -226,11 +305,24 @@ def local_relief(lat: float, lon: float) -> float | None:
 
 
 def monthly_history(lat: float, lon: float, years: int) -> tuple[pd.DataFrame, dict]:
-    """Daily archive for the last complete ``years`` years plus this year."""
+    """Daily archive for the last complete ``years`` years plus this year.
+
+    The last good answer is also saved per place, because the request (and so
+    its cache entry) changes with the date and would otherwise be lost daily.
+    """
     today = date.today()
-    data, meta = fetch_json(ARCHIVE_URL, {
-        "latitude": lat, "longitude": lon, "timezone": "auto",
-        "start_date": f"{today.year - years}-01-01", "end_date": str(today - timedelta(days=6)),
-        "daily": "temperature_2m_max,temperature_2m_min,precipitation_sum",
-    }, ttl=86400, timeout=60)
+    key = f"history:{lat:.2f},{lon:.2f},{years}"
+    try:
+        data, meta = fetch_json(ARCHIVE_URL, {
+            "latitude": lat, "longitude": lon, "timezone": "auto",
+            "start_date": f"{today.year - years}-01-01", "end_date": str(today - timedelta(days=6)),
+            "daily": "temperature_2m_max,temperature_2m_min,precipitation_sum",
+        }, ttl=86400, timeout=60)
+    except UpstreamError:
+        saved = cache_get(key)
+        if not saved:
+            raise
+        return daily_frame(saved.payload), {"fetched_at": iso(saved.fetched_at), "stale": True}
+    if not meta["stale"]:
+        cache_put(key, data["daily"])
     return daily_frame(data["daily"]), meta

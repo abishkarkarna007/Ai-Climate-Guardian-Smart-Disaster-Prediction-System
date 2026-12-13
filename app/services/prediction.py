@@ -9,7 +9,7 @@ from app.ai_engine.engine import assess
 from app.ai_engine.recommendations import guidance
 from app.extensions import db
 from app.models import Location, Prediction, iso, utcnow
-from app.services import history, weather
+from app.services import geo, history, weather
 from app.services.http import UpstreamError
 
 log = logging.getLogger(__name__)
@@ -39,11 +39,17 @@ def predict(location: Location, save: bool = True, language: str = "en") -> dict
     climatology = weather.normals(lat, lon)
     if climatology is None:
         warnings.append("Local climatology unavailable; anomaly-based inputs are missing.")
+    backup = meta.get("provider")
+    if backup:
+        warnings.append(f"Open-Meteo is unavailable, so this uses the {backup} forecast. It has no past "
+                        "rainfall or soil moisture: multi-day rain totals start later in the week.")
+    rules_only = f"The {backup} backup lacks the history the models need" if backup else \
+        None if geo.in_nepal(lat, lon) else "The trained models learned from Nepal only"
     if meta.get("stale"):
         warnings.append(f"Weather source unreachable: using data cached at {meta['fetched_at']}.")
 
     results = assess(frame, today, lat, climatology, current_app.config["MODEL_DIR"],
-                     weather.local_relief(lat, lon))
+                     weather.local_relief(lat, lon), rules_only=rules_only)
     data_dir = current_app.config["DATA_DIR"]
     results.append(history.earthquake_assessment(data_dir, lat, lon))
     records = history.local_records(data_dir, lat, lon)
@@ -57,7 +63,8 @@ def predict(location: Location, save: bool = True, language: str = "en") -> dict
         _store(location, results, now, None if pd.isna(tmax) else float(tmax))
     return {"location": location.to_dict(), "generated_at": iso(now),
             "climate_risk_index": climate_risk_index(results), "predictions": results,
-            "data": {"source": "Open-Meteo (weather, soil moisture, GloFAS river flow); USGS earthquake catalogue",
+            "data": {"source": f"{backup} (backup forecast, CC BY 4.0); USGS earthquake catalogue" if backup else
+                     "Open-Meteo (weather, soil moisture, GloFAS river flow); USGS earthquake catalogue",
                      "fetched_at": meta["fetched_at"], "stale": meta["stale"], "warnings": warnings},
             "disclaimer": "ML-generated risk estimates, not official warnings."}
 

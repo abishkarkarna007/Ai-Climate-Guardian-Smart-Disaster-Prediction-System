@@ -9,7 +9,7 @@ from app.ai_engine.recommendations import guidance
 from app.ai_engine.rules import LEVELS
 from app.extensions import db
 from app.models import Alert, Location, Notification, Subscription, utcnow
-from app.services import geo, hazards, locations as places, notify
+from app.services import hazards, locations as places, notify
 from app.services.http import UpstreamError
 from app.services.prediction import predict
 
@@ -121,8 +121,6 @@ def _from_official(location: Location, events: list) -> list[dict]:
     result = {}
     for event in events:
         if event["level"] not in ("Orange", "Red") or event["hazard"] == "earthquake":
-            continue
-        if "Nepal" not in event["country"] and not geo.in_nepal(event["latitude"], event["longitude"]):
             continue
         away = hazards.distance_km(location.latitude, location.longitude,
                                    event["latitude"], event["longitude"])

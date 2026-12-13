@@ -48,7 +48,7 @@ def overview() -> dict:
     for location in locations.monitored():
         for prediction in latest(location.id):
             distribution.setdefault(prediction.hazard, Counter())[prediction.level] += 1
-    alerts = [a for a in Alert.query.all() if a.location and locations.is_supported(a.location)]
+    alerts = [a for a in Alert.query.all() if a.location]
     return {
         "risk_distribution": {hazard: dict(counts) for hazard, counts in distribution.items()},
         "alerts_by_type": dict(Counter(a.hazard for a in alerts)),

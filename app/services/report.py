@@ -18,7 +18,7 @@ def build_pdf(report: dict, current: dict | None) -> io.BytesIO:
     location = report["location"]
     text = lambda value, style="BodyText": Paragraph(escape(str(value)), styles[style])
 
-    story = [text("AI Climate Guardian - Nepal Disaster Risk Report", "Title"),
+    story = [text("AI Climate Guardian - Disaster Risk Report", "Title"),
              text(f"{location['name']}, {location['country']} "
                   f"({location['latitude']}, {location['longitude']})", "Heading2"),
              text(f"Generated {report['generated_at']} (UTC). {report['disclaimer']}"),

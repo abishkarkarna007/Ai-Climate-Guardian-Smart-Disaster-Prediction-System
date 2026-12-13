@@ -29,6 +29,7 @@ def app(tmp_path, monkeypatch, sample_frame):
     from app.services import http
 
     http._failed.clear()
+    http._limited.clear()
     meta = {"fetched_at": "2000-09-01T00:00:00Z", "stale": False}
     monkeypatch.setattr(weather, "daily_series",
                         lambda lat, lon: (sample_frame.drop(columns="discharge"), 92, dict(meta)))

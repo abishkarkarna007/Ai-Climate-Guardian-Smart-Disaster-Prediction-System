@@ -46,6 +46,7 @@ class Config:
     DATA_DIR = BASE_DIR / "datasets"
 
     # Optional integrations. Empty means "disabled" and the UI says so.
+    GOOGLE_WEATHER_API_KEY = os.getenv("GOOGLE_WEATHER_API_KEY", "")
     OPENWEATHER_API_KEY = os.getenv("OPENWEATHER_API_KEY", "")
     FIRMS_MAP_KEY = os.getenv("FIRMS_MAP_KEY", "")
     SMTP_HOST = os.getenv("SMTP_HOST", "")
@@ -68,6 +69,7 @@ class TestConfig(Config):
     WTF_CSRF_ENABLED = False
     RATELIMIT_ENABLED = False
     ALERT_SCAN_MINUTES = 0
+    GOOGLE_WEATHER_API_KEY = ""
     OPENWEATHER_API_KEY = ""
     FIRMS_MAP_KEY = ""
     SMTP_HOST = ""

@@ -1,33 +1,23 @@
-"""The application is restricted to Nepal; these tests hold that boundary."""
+"""Nepal data stays exact; other countries are supported without borrowing it."""
+import pandas as pd
 import pytest
 
+from app.ai_engine.engine import assess
 from app.ai_engine.rules import rule_level
-from app.models import Alert, Location
-from app.services import geo, history
-from app.services.locations import seed_monitored_locations
-from app.extensions import db
+from app.services import geo, history, weather
 from config import BASE_DIR
-from ml_pipeline.sites import MONITORED
+from ml_pipeline.sites import MONITORED, WORLD
 
-OUTSIDE = {"Chennai": (13.08, 80.27), "Patna": (25.61, 85.14), "Lhasa": (29.65, 91.10),
-           "Lucknow": (26.85, 80.95), "Darjeeling": (27.04, 88.26), "London": (51.5, -0.12)}
-
-
-def test_every_monitored_site_is_inside_nepal():
+def test_every_monitored_nepal_site_is_inside_nepal():
     assert len(MONITORED) >= 20
     assert all(geo.in_nepal(s["lat"], s["lon"]) for s in MONITORED)
+    assert not any(geo.in_nepal(s["lat"], s["lon"]) for s in WORLD)
 
 
-@pytest.mark.parametrize("point", OUTSIDE.values(), ids=OUTSIDE.keys())
-def test_places_outside_nepal_are_rejected_everywhere(user_client, point):
-    lat, lon = point
-    query = f"lat={lat}&lon={lon}"
-    responses = [user_client.get(f"/api/weather/current?{query}"), user_client.get(f"/api/weather/forecast?{query}"),
-                 user_client.get(f"/api/analytics/historical?{query}"), user_client.get(f"/api/disasters/report?{query}"),
-                 user_client.post("/api/disasters/predict", json={"lat": lat, "lon": lon}),
-                 user_client.post("/api/user/subscriptions", json={"lat": lat, "lon": lon, "name": "x"})]
-    for response in responses:
-        assert response.status_code == 400 and "Nepal only" in response.json["error"]
+def test_any_country_is_accepted_but_bad_coordinates_are_not(user_client, monkeypatch):
+    monkeypatch.setattr(weather, "current_weather", lambda lat, lon: {"temperature": 1})
+    assert user_client.get("/api/weather/current?lat=51.5&lon=-0.12").status_code == 200
+    assert user_client.get("/api/weather/current?lat=91&lon=0").status_code == 400
 
 
 def test_gazetteer_covers_provinces_districts_and_listed_places():
@@ -39,32 +29,40 @@ def test_gazetteer_covers_provinces_districts_and_listed_places():
         assert geo.search(name), name
 
 
-def test_search_only_returns_nepal(user_client):
+def test_search_finds_nepal_first_and_other_countries(user_client, monkeypatch):
+    def fake(url, params, **kwargs):
+        rows = [{"name": "Chennai", "latitude": 13.08, "longitude": 80.27, "country": "India",
+                 "country_code": "IN"}] if params["name"] == "Chennai" else []
+        return {"results": rows}, {}
+
+    monkeypatch.setattr(geo, "fetch_json", fake)
     found = user_client.get("/api/locations/search?q=kath").json["data"]
-    assert found[0]["name"] == "Kathmandu" and all(p["country"] == "Nepal" for p in found)
-    assert user_client.get("/api/locations/search?q=Chennai").json["data"] == []
+    assert found[0]["name"] == "Kathmandu" and found[0]["country"] == "Nepal"
+    assert user_client.get("/api/locations/search?q=Chennai").json["data"][0]["country"] == "India"
 
 
-def test_resolve_never_substitutes_a_foreign_position(user_client):
+def test_resolve_names_nepal_towns_and_keeps_foreign_positions(user_client):
     inside = user_client.get("/api/locations/resolve?lat=28.21&lon=83.99").json["data"]
     assert inside["inside_nepal"] and inside["nearest"]["district"] == "Kaski"
     outside = user_client.get("/api/locations/resolve?lat=13.08&lon=80.27").json["data"]
-    assert outside["inside_nepal"] is False and "Nepal only" in outside["message"] and "nearest" not in outside
+    assert outside["inside_nepal"] is False and outside["nearest"]["latitude"] == 13.08
 
 
-def test_international_rows_from_an_old_database_are_retired(app, user_client):
-    with app.app_context():
-        old = Location(name="Chennai", country="India", latitude=13.08, longitude=80.27, monitored=True)
-        db.session.add(old)
-        db.session.flush()
-        db.session.add(Alert(location_id=old.id, hazard="flood", severity="High", source="rule_estimate",
-                             title="t", explanation="e"))
-        db.session.commit()
-        seed_monitored_locations()
-        assert not old.monitored and Alert.query.filter_by(active=True).count() == 0
-    assert user_client.get("/api/disasters/alerts?history=1").json["data"] == []
+def test_monitored_list_covers_nepal_and_world(user_client):
     names = [r["location"]["name"] for r in user_client.get("/api/disasters/map").json["data"]["risk"]]
-    assert "Kathmandu" in names and "Chennai" not in names and len(names) == len(MONITORED)
+    assert {"Kathmandu", "London"} <= set(names) and len(names) == len(MONITORED) + len(WORLD)
+
+
+def test_nepal_records_are_not_applied_abroad(monkeypatch):
+    def fake(url, params, **kwargs):
+        if url.endswith("count"):
+            return {"count": 3}, {}
+        return {"features": []}, {}
+
+    monkeypatch.setattr(history, "fetch_json", fake)
+    assert history.local_records(BASE_DIR / "datasets", 51.5, -0.12) == {}
+    result = history.earthquake_assessment(BASE_DIR / "datasets", 51.5, -0.12)
+    assert result["level"] == "Low" and result["history"][0].startswith("3 earthquakes")
 
 
 def test_earthquake_entry_is_history_not_prediction(tmp_path):
@@ -81,3 +79,22 @@ def test_storm_rule_uses_wind_rain_and_thunder():
     assert rule_level("cyclone", {**calm, "wcode": 95}) == "Moderate"
     assert rule_level("cyclone", {**calm, "rain_1d": 70}) == "High"
     assert rule_level("cyclone", {**calm, "gust": 95}) == "Critical"
+
+
+def _cold_dry_windy_days():
+    days = pd.DataFrame({"date": pd.date_range("2026-01-01", periods=40)})
+    for column, value in (("precip", 0.0), ("soil", 0.1), ("rh", 15.0), ("pressure", 1015.0),
+                          ("wind", 45.0), ("tmax", 9.0), ("tmin", -3.0), ("wcode", 0), ("gust", 60.0)):
+        days[column] = value
+    return days
+
+
+def test_cold_places_never_get_a_high_fire_level(tmp_path):
+    results = assess(_cold_dry_windy_days(), 33, 28.8, None, tmp_path)
+    fire = next(r for r in results if r["hazard"] == "wildfire")
+    assert fire["level"] == "Moderate" and all(d["level"] != "High" for d in fire["daily"])
+
+
+def test_nepal_models_are_not_used_abroad():
+    results = assess(_cold_dry_windy_days(), 33, 51.5, None, BASE_DIR / "trained_models", rules_only="Abroad")
+    assert all(r["method"] == "rule" and r["score"] is None for r in results)

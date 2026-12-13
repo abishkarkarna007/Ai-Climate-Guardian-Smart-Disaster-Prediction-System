@@ -62,7 +62,7 @@ def change_password():
 @login_required
 def subscriptions():
     return ok([dict(s.location.to_dict(), subscription_id=s.id) for s in current_user.subscriptions
-               if locations.is_supported(s.location)])
+              ])
 
 
 @bp.post("/subscriptions")
